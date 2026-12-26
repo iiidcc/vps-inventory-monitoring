@@ -11,5 +11,5 @@
 <body><main><small>VPS 库存监控 / 游客订阅</small>
 <h1 id="title">确认取消这条订阅？</h1><p id="detail" role="status">只取消此链接对应的提醒，其他订阅不受影响。确认后会清除这条记录的接收信息。</p>
 <button id="cancel" data-csrf="<?=e($csrf)?>" disabled>确认退订</button><a href="/">返回首页</a>
-<footer><?= !empty($preview)?'测试站 · 本次操作不会向接收渠道发送消息。':'请勿将个人退订链接分享给他人。' ?></footer>
+<footer><?= !empty($preview)?'本次操作不会向接收渠道发送消息。':'请勿将个人退订链接分享给他人。' ?></footer>
 </main></body></html>

@@ -178,6 +178,10 @@ final class FixtureDB
     public function whereIn(string $field, array $values): self
     {
         if ($this->table==='checks')return $this;
+        if ($this->table==='settings'){
+            Fixtures::assert($field==='k'&&in_array('tier_enabled',$values,true)&&!in_array('delivery_secrets',$values,true),'only public defaults requested');
+            return $this;
+        }
         Fixtures::assert($field === 'pid' && count($values) <= 500, 'bounded matching query');
         $this->pids = $values;
         return $this;

@@ -12,7 +12,7 @@ class Guard
         $res->headers->set('X-Frame-Options','DENY');
         $res->headers->set('Referrer-Policy','no-referrer');
         $res->headers->set('Cache-Control','no-store, private');
-        $res->headers->set('Content-Security-Policy',"default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; img-src 'self' data:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; form-action 'self'");
+        if(!$res->headers->has('Content-Security-Policy'))$res->headers->set('Content-Security-Policy',"default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; img-src 'self' data:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; form-action 'self'");
         if(config('app.preview')||!($r->is('/')||$r->is('vendor/*')))$res->headers->set('X-Robots-Tag','noindex, nofollow');
         return $res;
     }

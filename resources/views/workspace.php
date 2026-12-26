@@ -41,9 +41,9 @@ function gridOp($header,$lines){
 <a href="<?=$admin?'/admin':'/user'?>">← 返回<?=$admin?'管理后台':'用户中心'?></a></header>
 <div class="layout"><aside><?php foreach($tabs as $k=>$label):?>
 <a class="<?= $tab===$k?'active':'' ?>" href="/<?=e($area)?>?tab=<?=e($k)?>"><?=e($label)?></a>
-<?php endforeach?></aside>
+<?php endforeach?><?php if($admin):?><a href="/manage/records">日志管理</a><?php if(config('app.preview')):?><a href="/manage/install">安装向导</a><?php endif;endif?></aside>
 <main><div class="row"><h1><?=e($tabs[$tab])?></h1>
-<span class="pill"><?=config('app.preview')?'独立测试站 · 投递关闭':(config('app.alerts_enabled')?'正式站':'正式站 · 投递关闭')?></span></div>
+</div>
 <?php if($ok=session('info')):?><p class="good"><?=e($ok)?></p><?php endif?>
 <?php if($msg=session('oops')):?><p class="danger"><?=e($msg)?></p><?php endif?>
 <?php if($review=session('review')):?>
@@ -55,20 +55,9 @@ beginOp($review['action']);fieldOp('ticket','',$review['token'],'hidden');fieldO
 <?php if($tab==='reports'):?>
 <section class="stats"><?php foreach($stats as $k=>$val):?><article><small><?=e($k)?></small><strong><?=number_format($val)?></strong></article><?php endforeach?></section>
 <article><h2>商家检测 · 近 7 天</h2><?php gridOp(['商家','已判定 / 总数','成功率','平均耗时'], $uptime->map(fn($v)=>[$v->name,$v->success.' / '.$v->total,round($v->success*100/$v->total,1).'%',$v->ms.' ms']));?></article>
-<article><h2>订阅与转化</h2><p>按订阅量排序。仅统计前往商家页面的点击，不代表订单；测试站不计推广点击。</p>
+<article><h2>订阅与转化</h2><p>按订阅量排序。仅统计前往商家页面的点击，不代表订单。</p>
 <?php gridOp(['套餐','订阅人数','近 30 天补货','累计点击'], $items->sortByDesc(fn($p)=>$subs[$p->id]??0)->map(fn($p)=>[titleOp($p->name),$subs[$p->id]??0,$change[$p->id]??0,$hits[$p->id]??0]));?></article>
 <article><h2>投递结果</h2><?php gridOp(['渠道','状态','次数'],$counts->map(fn($r)=>[$r->channel,$r->status,$r->n]));?></article>
-<?php elseif($tab==='channels'):?>
-<article><h2>通知正文预览</h2><p>仅渲染模板，不进行网络投递。所有购买地址收口到本站 GO 页面。</p>
-<?php beginOp('preview_notice');selectOp('id','选择套餐',$items->map(fn($p)=>titleOp($p->name)));finishOp('生成预览');?>
-<?php if($sample=session('sample')):?><pre><?=e($sample)?></pre><?php endif?></article>
-<article><h2>配置状态</h2><p>只检查当前字段格式，不代表能够送达。用户接收方式由个人设置控制。</p>
-<?php gridOp(['渠道','本地校验'],collect($channelCheck)->map(fn($d,$c)=>[$c,$d['message']]));?></article>
-<article><h2>公共渠道与机器人</h2><p>配置加密保存，不回显原值。留空即保留，勾选清除后需重新配置。SMTP 由服务器环境配置。测试站无需填写正式密钥。</p>
-<?php beginOp('secrets');foreach(Workspace::SECRET_LABELS as $k=>$label){
-   fieldOp($k,$label.(in_array($k,$saved,true)?' · 已保存':''),'','password','autocomplete="new-password"');
-   if(in_array($k,$saved,true))chkOp('forget[]','清除此项',$k);
-}finishOp('加密保存',true);?></article>
 <?php elseif($tab==='groups'):?>
 <article><h2>新增或更新权限组</h2><p>同名组保存后更新整组权限。普通用户分组不会授予管理员权限。分组管理员默认有只读套餐权限；账号管理和本页仅限未受限的主管理员。</p>
 <?php beginOp('group');fieldOp('name','组名','','text','required maxlength="90"');
@@ -128,15 +117,15 @@ finishOp('保存计费和分类信息');?></article>
 <?php beginOp('xlsx');fieldOp('xlsx','选择工作簿','','file','accept=".xlsx" required');finishOp('校验并预览');?></article>
 <?php elseif($tab==='system'):?>
 <article><h2>版本与调度</h2><p>版本 <?=e($releases['version']??'开发快照')?> · Laravel <?=e(app()->version())?> · PHP <?=e(PHP_VERSION)?></p>
-<p>最近一条库存检测 <?=e($checks??'暂无')?>。<?=config('app.preview')?'测试站无常驻任务，不能自动对外投递。':'投递由生产策略控制。'?> 待处理任务：<?=e($pending)?></p>
+<p>最近一条库存检测 <?=e($checks??'暂无')?>。通知投递：<?=config('app.alerts_enabled')?'已启用':'已关闭'?> · 待处理任务：<?=e($pending)?></p>
 <?php gridOp(['任务','开始','完成','最近结果'],$tasks->map(fn($r)=>[$r->task,$r->started_at,$r->finished_at,$r->stats]));?></article>
-<?php if(config('app.preview')):?><article><h2>测试站更新</h2>
-<p>仅显示维护端核准的测试包。网页不接受程序文件或下载网址。维护端复核后才会安装，写入前备份代码，不覆盖配置和数据库。</p>
+<?php if(config('app.preview')):?><article><h2>版本更新</h2>
+<p>只接受主机预先核准的本地增量包。网页仅提交申请，不上传或下载程序。维护端复核摘要和有效期后备份代码，写入失败自动尝试恢复，不覆盖配置或迁移业务表。</p>
 <?php if(!empty($offer)):?>
 <h3><?=e($offer['from'])?> → <?=e($offer['version'])?></h3>
 <p><?=e($offer['note']??'')?> · SHA-256：<code style="overflow-wrap:anywhere"><?=e($offer['sha256'])?></code></p>
-<?php if($queued):?><p>已申请 · 等待维护端复核</p><?php beginOp('cancel_update');fieldOp('sha256','',$offer['sha256'],'hidden');finishOp('撤回申请');?>
-<?php else: beginOp('queue_update');fieldOp('sha256','',$offer['sha256'],'hidden');fieldOp('version','确认目标版本号','','text','required');finishOp('申请升级测试站',true);endif;?>
+<?php if($queued):?><p>等待维护端复核 · 申请有效期至 <?=e($releaseUntil)?></p><?php beginOp('cancel_update');fieldOp('sha256','',$offer['sha256'],'hidden');finishOp('撤回申请');?>
+<?php else: beginOp('queue_update');fieldOp('sha256','',$offer['sha256'],'hidden');fieldOp('version','确认目标版本号','','text','required');finishOp('申请升级',true);endif;?>
 <?php else:?><p>当前没有待安装的核准版本。</p><?php endif?></article><?php endif?>
 <article><h2>清理过期数据</h2><p>仅清理过期检测和设备记录，不删除库存事件、账号、订阅和操作日志。</p>
 <?php beginOp('prune');selectOp('days','保留天数',[30=>30,60=>60,90=>90,180=>180,365=>365],90);finishOp('清理过期记录',true);?></article>

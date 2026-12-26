@@ -7,23 +7,24 @@
     </a>
     <nav>
       <a v-if="owner" class="extraLink" href="/manage"><v-icon name="Operation"/>扩展管理<v-icon name="ArrowRight"/></a>
+      <a v-if="owner" class="extraLink" href="/manage/records"><v-icon name="Clock"/>日志管理<v-icon name="ArrowRight"/></a>
+      <a v-if="owner&&preview" class="extraLink" href="/manage/install"><v-icon name="Operation"/>安装向导<v-icon name="ArrowRight"/></a>
       <a v-if="!admin" class="extraLink" href="/preferences"><v-icon name="Operation"/>订阅偏好<v-icon name="ArrowRight"/></a>
       <section v-for="group in menu" :key="group[0]">
         <div class="sectionName">{{group[0]}}</div>
         <a v-for="[key,title,icon] in group.slice(1)" :key="key" :href="'#'+key" :class="{active:page===key}" @click.prevent="go(key)" :aria-current="page===key?'page':null">
-          <v-icon :name="icon"/>{{title}}<span v-if="key==='discovery'&&ready&&findNew" class="count">{{findNew}}</span><span v-if="ready&&['products','vendors','favorites','subscriptions'].includes(key)" class="count">{{key==='products'?list.length:db[key].length}}</span>
+          <v-icon :name="icon"/>{{title}}<span v-if="key==='messages'&&unread" class="count">{{unread}}</span><span v-if="key==='discovery'&&ready&&findNew" class="count">{{findNew}}</span><span v-if="ready&&['products','vendors','favorites','subscriptions'].includes(key)" class="count">{{key==='products'?list.length:db[key].length}}</span>
         </a>
       </section>
     </nav>
     <div class="bottom">
-      <div class="shield" v-if="ready"><v-icon :name="delivery?'Bell':'MuteNotification'"/><div><strong>{{delivery?'投递已启用':'投递关闭'}}</strong><small>{{preview?'测试站不向外发送消息':delivery?'按渠道和接收偏好处理':'当前不向外发送消息'}}</small></div></div>
+      <div class="shield" v-if="ready"><v-icon :name="delivery?'Bell':'MuteNotification'"/><div><strong>{{delivery?'投递已启用':'投递关闭'}}</strong><small>{{delivery?'按渠道和接收偏好处理':'当前不向外发送消息'}}</small></div></div>
     </div>
   </aside>
   <div class="work">
     <header>
       <button type="button" aria-label="打开菜单" class="ghost onMobile" @click="mobile=true"><v-icon name="Menu"/></button>
       <div class="crumb"><span>{{admin?'管理员后台':'用户中心'}}</span><v-icon name="ArrowRight"/><b>{{meta.title}}</b></div>
-      <span v-if="ready" class="pill" :class="preview?'warn':'yes'"><i></i>{{preview?'独立测试站':'正式站'}}</span>
       <div class="grow"></div>
       <a v-if="admin" class="headerLink" href="/user" title="用户中心"><v-icon name="User"/><span>用户中心</span></a>
       <a v-else-if="role==='admin'" class="headerLink" href="/admin" title="管理后台"><v-icon name="DataBoard"/><span>管理后台</span></a>
@@ -43,6 +44,7 @@
         <div class="tools">
           <button v-if="onRuns" class="button reset" @click="fetchRuns" :disabled="runLoading"><v-icon name="Refresh" :class="{spin:runLoading}"/>{{runLoading?'更新中':'刷新'}}</button>
           <button v-else-if="onGuests" class="button reset" :disabled="guestPending" @click="fetchGuests()"><v-icon name="Refresh" :class="{spin:guest.loading}"/>{{guest.loading?'更新中':'刷新'}}</button>
+          <button v-else-if="noticePage" class="button reset" @click="refreshNotices"><v-icon name="Refresh"/>刷新</button>
           <button v-else class="button reset" @click="reload(true)" :disabled="busy||loading"><v-icon name="Refresh" :class="{spin:loading}"/>{{loading?'更新中':'刷新'}}</button>
           <template v-if="ready&&admin">
             <button v-if="can('catalog')&&['products','overview'].includes(page)" class="button primary" @click="open('product')"><v-icon name="Plus"/>新增套餐</button>
@@ -75,13 +77,13 @@
               </div>
             </section>
             <section class="panel health" v-if="admin">
-              <div class="panelHead"><h2>检测与运行环境</h2><button v-if="owner" class="text" @click="go('system')">系统设置 <v-icon name="Right"/></button></div>
+              <div class="panelHead"><h2>检测与系统信息</h2><button v-if="owner" class="text" @click="go('system')">系统设置 <v-icon name="Right"/></button></div>
               <dl class="measures"><div v-for="[k,v] in metrics" :key="k"><dt>{{k}}</dt><dd>{{v??'—'}}</dd></div></dl>
             </section>
             <section v-else class="panel health">
               <div class="panelHead"><h2>我的订阅</h2><button class="text" @click="go('subscriptions')">查看全部 <v-icon name="Right"/></button></div>
               <div class="empty" v-if="!subscribed.size">还没有订阅套餐。<button class="text" @click="go('products')">浏览套餐</button></div>
-              <div class="miniRows" v-else><button v-for="p in list.filter(x=>subscribed.has(+x.id)).slice(0,4)" :key="p.id" @click="open('detail',p)"><span>{{txt(p.name)}}</span><b :class="status(p).key">{{status(p).label}}</b></button></div>
+              <div class="miniRows" v-else><button v-if="!list.some(x=>subscribed.has(+x.id))" @click="go('subscriptions')">查看已下架的订阅</button><button v-for="p in list.filter(x=>subscribed.has(+x.id)).slice(0,4)" :key="p.id" @click="open('detail',p)"><span>{{txt(p.name)}}</span><b :class="status(p).key">{{status(p).label}}</b></button></div>
             </section>
           </div>
           <section class="panel">
@@ -121,7 +123,7 @@
               </div>
               <small role="status" class="guestHint" v-if="guestBlock">{{guestBlock}}</small>
               <div class="guestNotice" v-if="preview||guest.data.preview"><v-icon name="MuteNotification"/>
-                <span>测试站不发送通知，也不会验证收件人身份。这里的游客订阅仅供演示，不会转入正式站。</span>
+                <span>当前不验证收件人身份。此处保存的订阅不会对外发送通知。</span>
               </div>
               <div class="guestNotice" v-else><v-icon name="InfoFilled"/>
                 <span>只有已开启且可用的渠道会出现在首页。若渠道不可用，请检查通知中心的渠道开关和所需凭据。此处不会更改全局投递设置。</span>
@@ -418,7 +420,11 @@
           </template>
         </section>
         <template v-else-if="productPage">
-          <div v-if="page==='statistics'&&preview" class="info compact"><v-icon name="InfoFilled"/>测试站不累计推广点击，原购买链接保持不变。</div>
+          <div v-if="unlisted.length" class="panel" style="padding:14px 18px">
+            <b>暂不可见的套餐（{{unlisted.length}}）</b><p class="caption">这些套餐已经隐藏或下架。你仍可解除关联。</p>
+            <div v-for="id in unlisted" :key="id">套餐 #{{id}}　<button class="text" :disabled="busy" @click="execute({action:page==='favorites'?'favorite':'subscribe',id,remove_only:true})">{{page==='favorites'?'取消收藏':'取消订阅'}}</button></div>
+          </div>
+          <div v-if="page==='statistics'&&preview" class="info compact"><v-icon name="InfoFilled"/>当前不累计推广点击，原购买链接保持不变。</div>
           <div class="stats simple" v-if="page==='statistics'">
             <div class="panel stat" v-for="[k,v] in [['访问购买链接',list.reduce((s,p)=>s+Number(p.clicks||0),0)],['订阅关系',list.reduce((s,p)=>s+Number(p.sub_count||0),0)],['可见套餐',list.filter(p=>+p.visible).length],['商家',db.vendors.length]]" :key="k"><div><span>{{k}}</span><strong>{{v}}</strong></div></div>
           </div>
@@ -507,6 +513,24 @@
 </div>
           </section>
         </template>
+        <div v-else-if="noticePage" :key="page" :data-notice-center="page"></div>
+        <section v-else-if="page==='messages'&&!admin" class="panel inbox-panel">
+          <div class="filters">
+            <select aria-label="按读取状态筛选" v-model="inboxView"><option value="all">收件箱（{{unread}} 未读）</option><option value="unread">未读</option><option value="read">已读</option><option value="archived">已归档</option></select>
+            <input v-model="q" aria-label="搜索站内消息" placeholder="搜索套餐、事件或渠道">
+            <button class="button" type="button" :disabled="busy||!inboxItems.some(m=>m.state==='unread')" @click="markInbox('read',inboxItems.filter(m=>m.state==='unread'))">当前结果标为已读</button>
+          </div>
+          <p class="caption" style="padding:0 18px">订阅的库存变化、降价、本人投递状态和提交审核结果，每类最近 150 条。归档不影响订阅。</p>
+          <div class="scroll"><table><thead><tr><th>套餐</th><th>消息</th><th>时间</th><th>操作</th></tr></thead><tbody>
+            <tr v-for="m in inboxItems" :key="m.key">
+              <td class="wrap"><button v-if="m.product_id&&byId[m.product_id]" class="text" @click="open('detail',byId[m.product_id])">{{txt(m.title)}}</button><span v-else>{{txt(m.title)}}</span></td>
+              <td class="wrap"><b v-if="m.state==='unread'">未读 · </b>{{m.summary}}<small v-if="m.kind==='delivery'">{{channelNames[m.channel]||m.channel}} · {{deliveryStates[m.status]||m.status}}</small></td>
+              <td>{{date(m.at)}}<small v-if="m.kind==='review'">提交时间</small></td>
+              <td><div class="actions"><button class="text" :disabled="busy" @click="markInbox(m.state==='unread'?'read':'unread',[m])">{{m.state==='unread'?'标为已读':m.state==='archived'?'恢复至未读':'标为未读'}}</button><button v-if="m.state!=='archived'" class="text" :disabled="busy" @click="markInbox('archived',[m])">归档</button></div></td>
+            </tr>
+            <tr v-if="!inboxItems.length"><td colspan="4" class="empty">暂无符合条件的消息</td></tr>
+          </tbody></table></div>
+        </section>
         <template v-else-if="inlinePage">
           <div v-if="page==='system'" class="panel health">
             <dl class="measures"><div v-for="[k,v] in metrics" :key="k"><dt>{{k}}</dt><dd>{{v??'—'}}</dd></div></dl>
@@ -514,7 +538,6 @@
           <section class="panel editable"><!--FIELDS--></section>
         </template>
         <template v-else>
-          <div v-if="page==='alerts'" class="info compact"><v-icon :name="delivery?'Bell':'MuteNotification'"/>{{delivery?'投递已启用':'投递关闭'}} · 记录仅供追溯，当前状态不代表过往发送结果。</div>
           <div v-if="page==='checks'||page==='events'" class="stats simple">
             <div class="panel stat" v-for="[k,v] in (page==='checks'?recentStats:eventStats)" :key="k"><div><span>{{k}}</span><strong>{{v}}</strong></div></div>
           </div>
@@ -554,7 +577,6 @@
                 <template v-if="page==='vendors'"><th>商家</th><th>检测方式</th><th>检测域名</th><th>周期</th><th>状态</th><th>操作</th></template>
                 <template v-else-if="page==='users'"><th>账号</th><th>角色</th><th>订阅数量</th><th>状态</th><th>操作</th></template>
                 <template v-else-if="page==='prices'"><th>套餐</th><th>月付</th><th>年付</th><th>变动时间</th></template>
-                <template v-else-if="page==='alerts'"><th>事件 / 套餐</th><th>接收方</th><th>渠道</th><th>状态</th><th>备注</th><th>更新时间</th></template>
                 <template v-else-if="page==='audit'"><th>操作人</th><th>动作</th><th>详情</th><th>操作时间</th></template>
                 <template v-else-if="page==='submissions'"><th>套餐名称</th><th>商品地址</th><th>说明</th><th>状态</th><th v-if="admin">审核</th></template>
                 <template v-else><th>套餐</th><th>库存</th><th v-if="page==='checks'">判定依据</th><th v-if="page==='checks'">耗时</th><th>记录时间</th></template>
@@ -565,7 +587,6 @@
                 <template v-if="page==='vendors'"><td><strong>{{txt(r.name)}}</strong><small>{{r.slug}} · #{{r.id}}</small></td><td>{{options.adapter[r.adapter]||r.adapter}}</td><td class="wrap">{{r.domains}}</td><td>{{r.interval_sec}} 秒</td><td><span class="pill" :class="+r.enabled?'yes':'other'">{{+r.enabled?'已启用':'已停用'}}</span></td><td><div class="actions"><span v-if="!can('catalog')&&!can('monitor')">只读</span><button v-if="can('catalog')" class="text" @click="open('vendor',r)">编辑</button><button v-if="can('monitor')" class="text" @click="showDiscovery(r)">发现套餐</button></div></td></template>
                 <template v-else-if="page==='users'"><td>{{r.name}}<small>#{{r.id}}</small></td><td>{{options.role[r.role]||r.role}}</td><td>{{r.sub_count}}</td><td>{{+r.enabled?'已启用':'已停用'}}</td><td><button class="text" v-if="owner" @click="open('user',r)">编辑</button><span v-else>只读</span></td></template>
                 <template v-else-if="page==='prices'"><td class="wrap">{{title(r.product_id)}}<small>#{{r.product_id}}</small></td><td>{{txt(r.monthly)||'—'}}</td><td>{{txt(r.yearly)||'—'}}</td><td>{{date(r.created_at)}}</td></template>
-                <template v-else-if="page==='alerts'"><td>{{r.kind==='price'?'降价':'补货'}} #{{r.event_id}}<small v-if="r.product_id">{{title(r.product_id)}}</small></td><td>{{+r.user_id?'用户 #'+r.user_id:'公共渠道'}}</td><td>{{channelNames[r.channel]||r.channel}}</td><td>{{deliveryStates[r.status]||r.status}}</td><td class="wrap">{{r.reason||'—'}}</td><td>{{date(r.updated_at||r.created_at)}}</td></template>
                 <template v-else-if="page==='audit'"><td>{{r.actor}}</td><td>{{r.action}}</td><td class="wrap">{{r.detail}}</td><td>{{date(r.created_at)}}</td></template>
                 <template v-else-if="page==='submissions'"><td class="wrap">{{txt(r.name)}}<small v-if="admin">用户 #{{r.user_id}}</small></td><td class="wrap">{{r.url}}</td><td class="wrap">{{r.note}}</td><td>{{({pending:'待审核',approved:'已通过',rejected:'已拒绝'})[r.status]||r.status}}</td><td v-if="admin"><div class="actions" v-if="r.status==='pending'"><button class="text" @click="act('approve',r.id)" :disabled="busy">通过</button><button class="text danger" @click="act('reject',r.id)" :disabled="busy">拒绝</button></div><button class="text" v-else-if="r.status==='approved'&&can('catalog')" @click="review(r)">据此新增</button><span v-else>—</span></td></template>
                 <template v-else><td class="wrap"><button v-if="byId[r.product_id]" class="record" @click="open('detail',byId[r.product_id])">{{title(r.product_id)}}</button><span v-else>{{title(r.product_id)}}</span><small>#{{r.product_id}}</small></td><td><span class="pill" :class="r.stock==null?'other':+r.stock?'yes':'no'"><i></i>{{page!=='checks'?eventLabel(r):stock(r.stock)}}</span></td><td v-if="page==='checks'" class="wrap reason">{{r.reason}}</td><td v-if="page==='checks'">{{r.duration_ms}} ms</td><td>{{date(r.created_at)}}</td></template>
@@ -621,7 +642,7 @@
           <div class="detailBox" v-if="admin">
             <h3>库存判定</h3>
             <dl><template v-for="[k,v] in [['上次结果',draft.reason],['检测时间',date(draft.checked_at)],['成功时间',date(draft.last_success_at)],['监控级别',tierText(draft)],['下次计划',tierNext(draft)],['连续失败',draft.failures]]" :key="k"><dt>{{k}}</dt><dd>{{v??'—'}}</dd></template></dl>
-            <div class="actions" v-if="can('monitor')&&!draft.deleted_at"><button class="button" @click="act('preview',draft.id)" :disabled="busy">仅测试规则</button><button class="button primary" @click="act('check',draft.id)" :disabled="busy">检测并更新</button></div>
+            <div class="actions" v-if="can('monitor')&&!draft.deleted_at"><button class="button" @click="act('preview',draft.id)" :disabled="busy">仅验证规则</button><button class="button primary" @click="act('check',draft.id)" :disabled="busy">检测并更新</button></div>
             <div class="info" v-if="sample?.id===draft.id">{{stock(sample.stock)}} · {{sample.reason||sample.message}}</div>
             <small v-if="busy">正在处理，请稍候…</small>
           </div>
@@ -654,4 +675,3 @@
     </template>
   </el-drawer>
 </div>
-

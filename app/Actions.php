@@ -42,9 +42,9 @@ final class Actions
     private static function url($url,$allowBlank=false):void{
         self::must(($allowBlank&&($url===''||$url==='#'))||Portal::link($url),'请填写完整的 http(s) 链接');
     }
-    private static function password($raw):string{
-        $s=self::string($raw,72);
-        self::must(mb_strlen($s)>=12&&strlen($s)<=72&&trim($s)===$s,'密码至少 12 位、最长 72 字节，不含首尾空格');
+    private static function password(#[\SensitiveParameter] $raw):string{
+        $s=self::string($raw,PasswordPolicy::MAX_BYTES);
+        self::must(PasswordPolicy::accepts($s),'密码至少 '.PasswordPolicy::MIN_LENGTH.' 个字符，最多 '.PasswordPolicy::MAX_BYTES.' 字节，不能有首尾空格。');
         return password_hash($s,PASSWORD_DEFAULT);
     }
     public static function product(array $data,int $id=0):int{
@@ -104,11 +104,11 @@ final class Actions
     private static function account(array $data,int $id,object $actor):int{
         $old=$id?DB::table('users')->lockForUpdate()->find($id):null;
         self::must(!$id||$old,'用户不存在');
-        self::must(!($old&&$old->legacy&&config('app.preview')),'原账号在独立测试站只读。请另建测试账号。');
+        self::must(!($old&&$old->legacy&&config('app.preview')),'该账号为只读，不可编辑。');
         $d=self::pick($data,'name role enabled');
         self::must(trim($d['name']??'')!==''&&mb_strlen($d['name'])<=100&&in_array($d['role']??'',['admin','user'],true),'请核对用户名和角色');
         self::must($id!==$actor->id||(($d['enabled']??0)===1&&$d['role']==='admin'),'不能停用或降级自己的账号');
-        if(!$id||!empty($data['password'])){
+        if(!$id||($data['password']??'')!==''){
             self::must($id!==$actor->id,'请去用户中心修改自己的密码');
             $d['password']=self::password($data['password']??'');$d['legacy']=null;
         }
@@ -118,6 +118,7 @@ final class Actions
         DB::table('users')->where('id',$id)->update($d);return $id;
     }
     private static function settings(array $data):void{
+        self::must(!isset($data['channels'])&&!isset($data['notification_template']),'请到通知中心编辑渠道或模板');
         $cur=Portal::settings();$update=array_intersect_key($data,$cur);
         self::must(count($update)>0);
         foreach($update as $k=>$v){
@@ -131,9 +132,7 @@ final class Actions
                 $v=str_replace('T',' ',$v);$date=\DateTimeImmutable::createFromFormat('!Y-m-d H:i',$v);
                 self::must($date&&$date->format('Y-m-d H:i')===$v,'日期格式不正确');
             }
-            if($k==='notification_template')self::must(!preg_match('~https?://|www\.|\{ceping\}|\{测评链接\}~iu',$v),'通知只支持站内 GO 购买链接');
             if(str_ends_with($k,'_url')||str_starts_with($k,'footer_link_'))self::url($v,true);
-            if($k==='channels')self::must(!array_diff(explode(',',$v),['','tg','ft','tg_channel','email','bark','pushplus','wecom','dingtalk','feishu','webhook']),'不支持的通知渠道');
             if($k==='title')self::must(trim($v)!=='','首页标题不能为空');
             DB::table('settings')->updateOrInsert(['k'=>$k],['val'=>json_encode($v,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR)]);
         }
@@ -229,6 +228,7 @@ final class Actions
                     if(DB::table($t)->where($k)->exists()){
                         DB::table($t)->where($k)->delete();$message=$a==='favorite'?'已取消收藏':'已取消订阅';break;
                     }
+                    self::must(!$r->boolean('remove_only'),'该关联已取消，请刷新页面');
                     $p=DB::table('products')->where(['visible'=>1,'enabled'=>1])->whereNull('deleted_at')->lockForUpdate()->find($id);
                     self::must($p&&DB::table('vendors')->where(['id'=>$p->vendor_id,'visible'=>1,'enabled'=>1])->exists(),'套餐未开放');
                     self::must($a==='favorite'||($p->allow_sub&&Portal::settings()['allow_sub']),'此套餐未开放订阅');

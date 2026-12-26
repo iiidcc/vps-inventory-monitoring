@@ -9,7 +9,7 @@ final class Portal {
         $cfg=(require resource_path('defaults.php'))+TierPolicy::DEFAULTS+[
           'go_seconds'=>3,'go_title'=>'即将前往商家','go_note'=>'请核对套餐和目标网站。','register_open'=>0,'captcha_enabled'=>0,'allow_submit'=>0,'allow_sub'=>1,'monitor_enabled'=>1,'channels'=>'','notification_template'=>'{商家名称} · {套餐名称} 有货啦！'."\n".'购买地址：{go}'
         ];
-        foreach(DB::table('settings')->pluck('val','k') as $k=>$v){
+        foreach(DB::table('settings')->whereIn('k',array_keys($cfg))->pluck('val','k') as $k=>$v){
             if(array_key_exists($k,$cfg)) $cfg[$k]=json_decode($v,true,16,JSON_THROW_ON_ERROR);
         }
         return $cfg;
@@ -169,7 +169,7 @@ final class Portal {
           'discovery'=>$admin&&Accounts::allows($u,'monitor')?DiscoverySchedule::all():[],'history'=>['days'=>$trend,'today'=>date('Y-m-d')],'role'=>$admin?'admin':'user','name'=>$u->name,'products'=>$ps,'vendors'=>array_values($vendors),
           'settings'=>$admin?$s:Arr::only($s,['allow_sub','allow_submit','monitor_enabled']),'checks'=>$list('checks',300),
           'events'=>$list('events',300),'prices'=>$list('price_history'),'alerts'=>$owner?$list('delivery_jobs'):[],'subscriptions'=>$mine('subscriptions'),
-          'favorites'=>$mine('favorites'),'profile'=>$profile,'health'=>$health,'users'=>$users,'audit'=>Accounts::allows($u,'reports')?$list('audit'):[],'submissions'=>(!$admin||Accounts::allows($u,'reviews'))?$list('submissions',5000):[]
+          'favorites'=>$mine('favorites'),'profile'=>$profile,'messages'=>$admin?[]:Inbox::items($u->id,$ps),'health'=>$health,'users'=>$users,'audit'=>$admin&&Accounts::allows($u,'reports')?$list('audit'):[],'submissions'=>(!$admin||Accounts::allows($u,'reviews'))?$list('submissions',5000):[]
         ]);
     }
 }

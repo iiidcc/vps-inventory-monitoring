@@ -1,0 +1,181 @@
+/* Inherit the desk's light/dark palette, spacing and focus treatment. */
+[data-notice-center] {
+  container: notices / inline-size;
+  display: grid;
+  gap: 18px;
+  grid-template-columns: minmax(0, 1fr);
+  font-size: 13px;
+}
+[data-notice-center] svg {width: 17px; height: 17px; flex: none; vertical-align: middle}
+[data-notice-center] [hidden], .nc-error:empty, .nc-toast:empty, .nc-result:empty, .nc-dirty:empty {display: none}
+[data-notice-center] :where(.nc-row,.nc-actions,.nc-tabs,.nc-tabs a,.nc-summary,.nc-summary span,.nc-state,.nc-mode,.nc-check,.nc-checks,.nc-head,.nc-head h2,.nc-foot,.nc-save,.nc-note,.nc-page,.nc-filter,.nc-tokens,.nc-actions button) {
+  display: flex; align-items: center; gap: 8px;
+}
+.nc-tabs,.nc-summary {padding-inline: 20px; flex-wrap: wrap}
+.nc-tabs {gap: 10px 26px; border-bottom: 1px solid var(--line)}
+.nc-tabs button {height: 49px; color: var(--quiet); font-weight: 500; font-size: 14px; border-bottom: 2px solid transparent; margin-bottom: -1px}
+.nc-tabs button[aria-pressed=true] {color: var(--brand); border-color: currentColor; font-weight: 600}
+.nc-tabs a {margin-left: auto; gap: 4px}
+.nc-tabs button:hover,.nc-tabs a:hover,.nc-actions button:hover {color: var(--brand)}
+.nc-summary {gap: 8px 25px; padding-block: 14px; color: var(--quiet); font-size: 12px}
+.nc-summary b {font-weight: 500}
+.nc-summary span {gap: 5px}
+.nc-mode {color: var(--brand); margin-right: auto; font-size: 13px; font-weight: 500}
+.nc-mode.sandbox {color: var(--warn)}
+.nc-group > .nc-row {gap: 13px; flex-wrap: wrap; margin: 0 0 10px 2px}
+.nc-group > .nc-row span {font-size: 12px; color: var(--quiet)}
+.nc-grid {display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 12px}
+.nc-card {display: flex; flex-direction: column; padding: 15px 15px 0; overflow-wrap: anywhere; transition: border-color .15s}
+.nc-card:focus-within,.nc-card:hover {border-color: var(--edge)}
+.nc-card h3 {font-size: 14px; line-height: 1.35}
+.nc-logo {display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; color: var(--brand); background: var(--brand-soft); flex: none}
+.nc-logo svg {width: 20px; height: 20px}
+.nc-logo:is([data-code=tg],[data-code=tg_channel],[data-code=dingtalk]) {color: #0c83b7; background: #11acf21a}
+.nc-logo:is([data-code=wecom],[data-code=pushplus]) {color: var(--teal); background: var(--positive)}
+.nc-logo:is([data-code=bark]) {color: var(--warn); background: var(--warn-bg)}
+.nc-logo:is([data-code=ft],[data-code=webhook]) {color: #7851c8; background: #916bff1c}
+html.dark .nc-logo:is([data-code=tg],[data-code=tg_channel],[data-code=dingtalk]) {color: #75d4ff}
+html.dark .nc-logo:is([data-code=ft],[data-code=webhook]) {color: #bfa4ff}
+.nc-switch {flex: none; margin-left: auto; padding: 6px 0; width: 32px; height: 31px; display: flex; align-items: center; position: relative}
+.nc-switch::before {content: ""; width: 100%; height: 18px; border-radius: 18px; background: var(--edge)}
+.nc-switch::after {content: ""; position: absolute; width: 14px; height: 14px; left: 2px; border-radius: 50%; background: white; box-shadow: 0 1px 3px #0002; transition: transform .15s}
+.nc-switch[aria-checked=true]::before {background: #365be5}
+.nc-switch[aria-checked=true]::after {transform: translateX(14px)}
+.nc-state {gap: 10px; margin: 14px 0 7px; font-size: 12px; color: var(--quiet)}
+.nc-tag {background: var(--soft); color: var(--quiet); padding: 2px 7px; border-radius: 5px; font-size: 12px; font-weight: 500}
+.nc-tag.good {background: var(--positive); color: var(--teal)}
+.nc-tag.warn {background: var(--warn-bg); color: var(--warn)}
+.nc-card p {font-size: 12px; flex: 1}
+.nc-card small {font-size: 11.5px; margin-top: 5px}
+.nc-actions {margin: 13px -15px 0; border-top: 1px solid var(--line); gap: 0}
+.nc-actions button {justify-content: center; height: 41px; flex: 1; gap: 5px; font-size: 12px}
+.nc-actions button:first-child {color: var(--brand)}
+.nc-actions button:hover {background: var(--brand-soft)}
+.nc-actions button+button {border-left: 1px solid var(--line)}
+.nc-actions svg {width: 15px; height: 15px}
+.nc-error {color: var(--rose); background: var(--danger-bg); padding: 10px 15px; overflow-wrap: anywhere; border-radius: 8px}
+.nc-toast:not(:empty) {
+  position: fixed; z-index: 30; top: 74px; left: 50%; transform: translateX(-50%);
+  background: var(--positive); color: var(--teal); padding: 10px 17px; border-radius: 9px;
+  width: max-content; max-width: 90vw; overflow-wrap: anywhere; box-shadow: 0 4px 20px #13246012;
+}
+body:has(.nc-dialog[open]) {overflow: hidden}
+.nc-dialog {width: min(560px,94vw); max-width: none; max-height: none; margin: auto; padding: 0; border: 1px solid var(--line); border-radius: 15px; color: var(--body); background: var(--surface); box-shadow: 0 16px 64px #07133130; overflow: hidden}
+.nc-dialog::backdrop {background: #08163473}
+.nc-dialog form {display: flex; flex-direction: column; max-height: min(850px,90vh); max-height: min(850px,92dvh)}
+.nc-scroll {padding: 18px 23px 23px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; min-height: 0}
+.nc-head,.nc-foot,.nc-save {flex-shrink: 0; padding: 14px 22px}
+.nc-head {border-bottom: 1px solid var(--line); justify-content: space-between}
+.nc-head h2 {font-size: 16px}
+.nc-foot,.nc-save {justify-content: end}
+.nc-foot {border-top: 1px solid var(--line)}
+.nc-dialog .nc-error {margin: 0 20px 10px; max-height: 16vh; overflow: auto}
+.nc-dirty {margin-right: auto; color: var(--warn); font-size: 12px}
+.nc-note {border-radius: 8px; padding: 11px; background: var(--soft); font-size: 12px; color: var(--quiet)}
+.nc-config {margin-top: 18px}
+.nc-config > .nc-row,.nc-field > .nc-row,.nc-checks,.nc-page {flex-wrap: wrap}
+.nc-config > .nc-row {justify-content: space-between}
+.nc-field {display: block; margin-top: 15px; min-width: 0}
+.nc-field > :is(span,.nc-row) {display: flex; margin-bottom: 6px; color: var(--ink); font-weight: 500}
+.nc-field > :is(input,select,textarea) {display: block; width: 100%}
+.nc-field small {overflow-wrap: anywhere}
+.nc-field em,.nc-source,.nc-check:has([data-clear]) {font-size: 11px; color: var(--quiet); font-style: normal; font-weight: 400}
+.nc-field em {margin-left: 6px; color: var(--warn)}
+.nc-source {margin-left: auto}
+.nc-check {cursor: pointer; gap: 6px}
+.nc-check:has([data-clear]:checked) {color: var(--rose)}
+.nc-tip {margin-top: 13px; color: var(--quiet); font-size: 12px}
+.nc-tip .text {font-size: inherit}
+.nc-divider,.nc-preview {margin-top: 20px; border-top: 1px solid var(--line); padding-top: 17px}
+.nc-preview summary {cursor: pointer; color: var(--brand); font-weight: 600; font-size: 14px}
+.nc-fields {display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 12px}
+.nc-preview .button {margin-top: 14px}
+.nc-result {margin-top: 13px; background: var(--soft); padding: 13px; border-radius: 10px; overflow-wrap: anywhere}
+.nc-result .nc-tag {display: inline-block}
+.nc-result h3 {margin: 9px 0; font-size: 14px}
+.nc-body {white-space: pre-wrap}
+.nc-result ul {margin: 11px 0 0; padding: 10px 0 0 17px; border-top: 1px solid var(--line); color: var(--quiet); font-size: 12px}
+.nc-editor {display: grid; grid-template-columns: 1.2fr 1fr; gap: 15px}
+.nc-pane {padding: 20px 22px}
+.nc-checks {margin-top: 18px; margin-bottom: 6px; gap: 8px 22px}
+.nc-save {grid-column: 1 / -1; flex-wrap: wrap}
+.nc-tokens {flex-wrap: wrap; margin: 9px 0 19px; gap: 6px}
+.nc-tokens button {background: var(--soft); border-radius: 5px; padding: 4px 7px; color: var(--quiet); font-size: 12px}
+.nc-tokens button:hover {background: var(--brand-soft); color: var(--brand)}
+.nc-stats {display: grid; grid-template-columns: repeat(9,minmax(0,1fr)); border-bottom: 1px solid var(--line); padding: 12px; gap: 5px}
+.nc-stats button {padding: 9px 0; border-radius: 8px; color: var(--quiet); font-size: 12px}
+.nc-stats button:hover {background: var(--soft)}
+.nc-stats button[aria-pressed=true] {color: var(--brand); background: var(--brand-soft)}
+.nc-stats button[aria-pressed=true] b {color: inherit}
+.nc-stats b {display: block; margin-top: 3px; font-size: 19px}
+.nc-filter {padding: 18px 20px; flex-wrap: wrap}
+.nc-filter input {flex: 1 1 215px}
+.nc-filter select {flex: 0 1 auto}
+.nc-log {display: grid; grid-template-columns: 1.15fr .95fr 1.25fr 1fr 1fr 38px; align-items: center; padding: 15px 20px; gap: 10px; border-top: 1px solid var(--line); overflow-wrap: anywhere}
+.nc-log small {font-size: 12px}
+.nc-log:hover,.nc-column {background: var(--soft)}
+.nc-column {padding-block: 11px; font-size: 12px; color: var(--quiet)}
+.nc-page {padding: 13px 20px; border-top: 1px solid var(--line); justify-content: end; color: var(--quiet); font-size: 12px}
+.nc-page .button {height: 32px; font-size: 12px; padding: 0 10px}
+.nc-data {display: grid; grid-template-columns: 82px 1fr; gap: 14px}
+.nc-data dt {color: var(--quiet)}
+.nc-data dd {overflow-wrap: anywhere}
+@container notices (max-width: 1020px) {
+  .nc-grid {grid-template-columns: repeat(3,minmax(0,1fr))}
+  .nc-filter select {flex: 1 1 104px}
+}
+@container notices (max-width: 800px) {
+  .nc-summary {gap: 8px 18px}
+  .nc-mode {flex-basis: 100%}
+  .nc-pane {padding: 18px}
+  .nc-editor {grid-template-columns: minmax(0,1fr)}
+  .nc-log {grid-template-columns: repeat(3,minmax(0,1fr))}
+  .nc-log.nc-column {display: none}
+  .nc-log > :nth-child(4)::before {content: "尝试 "}
+  .nc-log > :nth-child(5)::before {content: "更新于 "; color: var(--quiet)}
+  .nc-log > :nth-child(5) {font-size: 12px}
+}
+@container notices (max-width: 630px) {
+  .nc-grid {grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px}
+  .nc-tabs,.nc-summary {padding-inline: 14px}
+  .nc-tabs {gap: 8px 16px}
+  .nc-tabs button,.nc-tabs a {font-size: 13px}
+  .nc-filter {padding: 14px}
+  .nc-filter select {flex: 1 1 43%}
+  .nc-filter input {flex-basis: 100%}
+  .nc-filter .button {flex: 1}
+  .nc-stats {grid-template-columns: repeat(3,minmax(0,1fr)); padding: 9px}
+  .nc-stats button {display: flex; align-items: center; justify-content: center; gap: 6px; padding-block: 6px}
+  .nc-stats b {font-size: 15px; margin: 0}
+}
+@container notices (max-width: 430px) {
+  .nc-group > .nc-row {gap: 5px 11px}
+  .nc-tabs {gap: 0; justify-content: space-between; padding-inline: 12px}
+  .nc-tabs a {margin: 0; font-size: 12px}
+  .nc-tabs a svg {display: none}
+  .nc-tabs button {height: 44px; font-size: 12px}
+  .nc-summary {display: grid; grid-template-columns: auto auto; gap: 6px 10px; padding-block: 12px}
+  .nc-mode {grid-column: 1/-1}
+  .nc-summary span:last-child {grid-column: 1/-1}
+  .nc-card {padding: 12px 10px 0}
+  .nc-card .nc-row {gap: 5px}
+  .nc-card h3 {font-size: 13px}
+  .nc-card .nc-logo {width: 25px; height: 25px; border-radius: 7px}
+  .nc-card .nc-logo svg {width: 17px; height: 17px}
+  .nc-state {margin: 9px 0 6px; gap: 6px}
+  .nc-card small {font-size: 11px}
+  .nc-actions {margin-inline: -10px}
+  .nc-actions button {height: 40px; gap: 4px}
+  .nc-head,.nc-scroll,.nc-foot,.nc-save,.nc-pane {padding: 14px}
+  .nc-scroll {padding-bottom: 18px}
+  .nc-preview .nc-fields {grid-template-columns: minmax(0,1fr)}
+  .nc-page {padding: 12px; gap: 6px}
+  .nc-log {grid-template-columns: 1fr 1fr; padding: 14px}
+  .nc-log button {justify-self: end; padding: 5px}
+}
+@container notices (max-width: 340px) {
+  .nc-grid {grid-template-columns: minmax(0,1fr)}
+  .nc-card .nc-logo {width: 30px; height: 30px}
+  .nc-card h3 {font-size: 14px}
+  .nc-tabs {padding-inline: 9px}
+}

@@ -62,8 +62,10 @@ final class Accounts {
         $name=trim((string)$r->string('name'));$pw=(string)$r->string('password');
         $fail=fn($msg)=>redirect('/'.$flow)->with('error',$msg);
         if(!self::valid($r))return $fail('请重新填写验证码');
-        if(!preg_match('~^[\p{L}\p{N}_.@-]{2,80}$~uD',$name)||$pw!==$r->input('repeat')||mb_strlen($pw)<12||strlen($pw)>72||trim($pw)!==$pw)
-            return $fail('请核对用户名和密码，密码至少 12 位，最长 72 字节。');
+        if(!preg_match('~^[\p{L}\p{N}_.@-]{2,80}$~uD',$name)||$pw!==$r->input('repeat'))
+            return $fail('请核对用户名和两次输入的密码。');
+        if(!PasswordPolicy::accepts($pw))
+            return $fail('密码至少 '.PasswordPolicy::MIN_LENGTH.' 个字符，最多 '.PasswordPolicy::MAX_BYTES.' 字节，不能有首尾空格。');
         if($flow==='register'){
             $id=DB::table('users')->insertOrIgnore(['name'=>$name,'role'=>'user','password'=>password_hash($pw,PASSWORD_DEFAULT),'profile'=>encrypt([])]);
             if(!$id)return $fail('用户名不可用。');

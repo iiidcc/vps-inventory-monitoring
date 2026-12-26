@@ -12,7 +12,7 @@
     <div class="info" v-if="scene==='channels'"><v-icon name="Operation"/><a class="text" href="/manage">前往扩展管理配置渠道凭据 →</a></div>
     <div class="info" v-if="scene==='profile'"><v-icon name="Operation"/><a class="text" href="/preferences">前往订阅偏好设置降价提醒 →</a></div>
     <div class="info" v-if="scene==='profile'"><v-icon name="Lock"/>星号代表已绑定的资料，保持原样不会修改。清空字段将解除绑定。</div>
-    <div v-if="scene==='system'" class="info"><v-icon name="Lock"/>{{preview?'测试站独立运行，不发送通知。':'更改设置将作用于正式站。'}} 保存频率不会启动任务。实际检测时间取决于计划任务和商家响应速度。</div>
+    <div v-if="scene==='system'" class="info"><v-icon name="Lock"/>保存检测频率不会立即启动任务。实际检测时间取决于计划任务和商家响应速度。</div>
     <section v-if="scene==='system'" class="fieldGroup tierPolicy" aria-label="分级监控设置">
       <div class="tierHeader">
         <h3>分级监控</h3>
@@ -40,7 +40,7 @@
         </div>
       </div>
     </section>
-    <div v-if="scene==='channels'||scene==='profile'" class="info"><v-icon :name="delivery?'Bell':'MuteNotification'"/><div><strong>{{delivery?'投递已启用':'投递关闭'}}</strong> · {{preview?'测试站仅保存偏好，不发送通知，请勿填写正式密钥。':delivery?'投递受当前渠道、商家及套餐配置限制。':'当前站点不发送外部通知。'}}渠道偏好不代表已配置凭据。</div></div>
+    <div v-if="scene==='channels'||scene==='profile'" class="info"><v-icon :name="delivery?'Bell':'MuteNotification'"/><div><strong>{{delivery?'投递已启用':'投递关闭'}}</strong> · {{preview?'仅保存偏好，不发送通知。请勿填写真实密钥。':delivery?'实际发送取决于渠道、商家和套餐设置。':'当前不发送外部通知。'}}选择渠道后还需配置接收信息。</div></div>
     <div v-if="scene==='bulk'" class="info"><v-icon name="Operation"/>已选择 {{selected.length}} 个套餐，未勾选字段保持原值。</div>
     <template v-if="scene==='import'">
       <p>先在套餐管理中导出 CSV，按模板填入需要新增的套餐。保留英文列名和 UTF-8 编码，不包含库存历史或账号资料。</p>
@@ -58,7 +58,7 @@
         <section v-for="k in g.keys" :key="k" :class="{wide:long.has(k),toggle:flags.has(k)}">
           <div class="inputLabel">
             <input v-if="scene==='bulk'" type="checkbox" :value="k" v-model="chosen" :aria-label="'修改'+labels[k]">
-            <label :for="'edit-'+scene+k">{{scene==='discover'&&k==='url'?'公开目录 HTTPS 地址':labels[k]}}<span v-if="k==='password'&&scene==='user'&&editing.id">（留空不修改）</span></label>
+            <label :for="'edit-'+scene+k">{{scene==='discover'&&k==='url'?'公开目录 HTTPS 地址':scene==='password'&&k==='password'?'新密码':labels[k]}}<span v-if="k==='password'&&scene==='user'&&editing.id">（留空不修改）</span></label>
             <button v-if="scene==='product'&&k==='buy'" type="button" class="text makeBuy" :disabled="busy" @click="generateBuy"><v-icon name="Link"/>按商家参数生成</button>
           </div>
           <div v-if="k==='channels'" class="fields">
@@ -93,8 +93,10 @@
             <option v-for="(v,x) in options[k]" :key="x" :value="x">{{v}}</option>
           </select>
           <textarea v-else-if="textArea.has(k)" v-model="editing[k]" :id="'edit-'+scene+k" :rows="k==='notification_template'?6:3" :disabled="scene==='bulk'&&!chosen.includes(k)"></textarea>
-          <input v-else v-model="editing[k]" :id="'edit-'+scene+k" :type="numbers.has(k)?'number':['password','again','current'].includes(k)?'password':k==='email'&&editing[k]!=='********'?'email':'text'" :disabled="scene==='bulk'&&!chosen.includes(k)" :autocomplete="k==='current'?'current-password':['password','again'].includes(k)?'new-password':'off'" :required="['current','again','vurl','buy','name','slug','url','idField','nameField'].includes(k)||k==='password'&&!editing.id" :minlength="['password','again'].includes(k)?12:null">
-          <small v-if="hints[k]&&!flags.has(k)">{{hints[k]}}</small>
+          <input v-else v-model="editing[k]" :id="'edit-'+scene+k" :type="numbers.has(k)?'number':['password','again','current'].includes(k)?'password':k==='email'&&editing[k]!=='********'?'email':'text'" :disabled="scene==='bulk'&&!chosen.includes(k)" :autocomplete="k==='current'?'current-password':['password','again'].includes(k)?'new-password':'off'" :required="['current','again','vurl','buy','name','slug','url','idField','nameField'].includes(k)||k==='password'&&!editing.id"
+            :minlength="['password','again'].includes(k)?passwordMin:null" :aria-describedby="['password','again'].includes(k)?scene+'-password-note':null">
+          <small v-if="k==='password'" :id="scene+'-password-note'" aria-live="polite">至少 {{passwordMin}} 个字符，最长 72 字节，首尾不能有空格。</small>
+          <small v-else-if="hints[k]&&!flags.has(k)">{{hints[k]}}</small>
         </section>
       </div>
     </section>
@@ -131,4 +133,3 @@
     <button type="submit" class="button primary" :disabled="loading||busy||!!previewProblem||scene==='import'&&!imports.length"><v-icon name="Check"/>{{scene==='discover'?(busy?'读取中…':'预览目录'):busy?'正在保存…':scene==='import'?'确认导入':scene==='submit'?'提交审核':scene==='product'?(draft.id?'保存修改':'添加套餐'):'保存设置'}}</button>
   </div>
 </form>
-

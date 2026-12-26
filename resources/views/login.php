@@ -9,5 +9,5 @@
 <label for="password">密码</label><input name="password" type="password" id="password" required autocomplete="current-password" maxlength="512">
 <?php if($captcha):?><label for="answer">验证码 <?=e($captcha)?></label><input name="answer" id="answer" autocomplete="off" inputmode="numeric" required><?php endif?>
 <button type="submit">登录</button></form>
-<footer><a href="/recover">使用恢复码找回密码</a><?php if($register):?><a href="/register">注册账号</a><?php endif?></footer><br><footer><a href="/">← 返回库存首页</a><?=config('app.preview')?'内部预览 · 通知关闭':'管理员与用户共用入口'?></footer>
+<footer><a href="/recover">使用恢复码找回密码</a><?php if($register):?><a href="/register">注册账号</a><?php endif?></footer><br><footer><a href="/">← 返回库存首页</a>管理员与用户共用入口</footer>
 </main></body></html>

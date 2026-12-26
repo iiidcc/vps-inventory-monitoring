@@ -28,7 +28,7 @@ const hints = {
     go_seconds:'请输入 1–10 的整数。',go_note:'仅用于站内购买过渡页面，不改变推广地址。',icp_number:'填写后链接至工信部备案查询。',campaign_start:'北京时间，从该分钟起生效，留空不限。',campaign_end:'北京时间，到该分钟即结束，留空不限。',logo_path:'仅同站 /static/ 下的 PNG、JPG、JPEG、WEBP、GIF 或 ICO 文件。',favicon_path:'仅同站 /static/ 下的图片路径，留空使用默认。',show_filters:'状态、地区、年付范围和标签筛选。',
     aff:'例：aff=123&ref=abc。搬瓦工需包含数字 aff。只在手动生成时使用，不覆盖已保存的套餐链接。',path:'根节点是数组时留空。多层结构使用点路径，例如 data.products。',rule_json:'搬瓦工和 WHMCS 留空；网页：{"in":"可购买","out":"已售罄"}；JSON：{"path":"data.stock","in":true,"out":false}。',
     announcement:'支持 {coupon}、{discount} 和 {vendor} 占位符。',discount:'例如 6.77%',domains:'多个域名用英文逗号分隔，不填协议或路径。',slug:'小写字母、数字及短横线。',vurl:'仅用于库存检测，使用 HTTPS；不要填写推广跳转地址。',buy:'保留完整推广参数，监控不会访问此链接。',
-    password:'至少 12 位，建议使用独立密码。',quiet:'例如 22:00-08:00',interval_sec:'60–86400 秒',timeout_sec:'2–20 秒',retries:'0–2 次',notify:'仅保存偏好，测试站不会外发消息。',channels:'实际发送仍受全局开关、商家及套餐设置限制。',notification_template:'{购买链接}、{推广链接}、{go} 或 {buy} 统一为一条站内购买链接，自动追加到末尾；请勿填写网址。'
+    quiet:'例如 22:00-08:00',interval_sec:'60–86400 秒',timeout_sec:'2–20 秒',retries:'0–2 次',notify:'实际发送取决于全局开关和接收偏好。',channels:'实际发送仍受全局开关、商家及套餐设置限制。',notification_template:'{购买链接}、{推广链接}、{go} 或 {buy} 统一为一条站内购买链接，自动追加到末尾；请勿填写网址。'
 };
 const group = (title,keys) => ({title,keys:keys.split(' ')});
 // Minutes, shared by the readout, editor and validation. The server chooses
@@ -55,7 +55,6 @@ const forms={
     submit:[group('提交新套餐','name url note')],
     bulk:[group('仅修改勾选的字段','vendor_id sort rule_json enabled visible monitor allow_sub notify hot featured')],
     settings:[group('首页信息','title footer announcement coupon_url coupon discount coupon_year note'),group('品牌与活动','logo_path favicon_path icp_number campaign_start campaign_end'),group('购买跳转页','go_title go_seconds go_note'),group('推荐与社交','recommend_url tutorial_url group_label group_url'),group('页脚链接','footer_link_1 footer_link_2 footer_link_3'),group('显示开关','show_coupon show_announcement show_links show_soldout show_vendors show_user show_time show_filters'),group('表格列','columns'),group('搜索引擎','seo_title seo_keywords seo_description')],
-    channels:[group('通知配置','channels notification_template')],
     system:[group('监控与提交','monitor_enabled allow_sub allow_submit'),group('账号与登录','register_open captcha_enabled')]
 };
 const flags=new Set('enabled monitor visible notify allow_sub hot featured notices show_coupon show_announcement show_links show_soldout show_vendors show_user show_time show_filters monitor_enabled allow_submit register_open captcha_enabled'.split(' '));
@@ -73,7 +72,7 @@ const pages=admin?[
 ];
 const pageMap=Object.fromEntries(pages.flatMap(([g,...ps])=>ps.map(([key,title,icon])=>[key,{g,title,icon}])));
 const labelsForAction={discover:'目录设置',vendor:'商家',product:'套餐',user:'用户',submit:'新套餐',bulk:'批量编辑',import:'导入套餐',detail:'套餐详情'};
-const blank=()=>({discovery:[],products:[],vendors:[],users:[],checks:[],events:[],favorites:[],subscriptions:[],submissions:[],settings:{},health:{},profile:{},audit:[],alerts:[],prices:[]});
+const blank=()=>({discovery:[],products:[],vendors:[],users:[],checks:[],events:[],favorites:[],subscriptions:[],submissions:[],settings:{},health:{},profile:{},messages:[],audit:[],alerts:[],prices:[]});
 const txt=v=>String(v??'').replace(/<[^>]*>/g,' ').replace(/<\/\s*$/,'').replace(/&nbsp;|&#160;/gi,' ').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/\s+/g,' ').trim();
 const idFromQuery=Number(new URLSearchParams(location.search).get('product'));
 const dayOffset=(date,n)=>new Date(Date.parse(date+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
@@ -107,14 +106,21 @@ const guestBlank=()=>({
 mount({
  data:()=>({
     guest:guestBlank(),guestChannels,guestStatuses,
-    admin,name,role,columnsMap,options,labels,hints,forms,flags,long,textArea,numbers,pages,pageMap,labelsForAction,tierGroups,
+    admin,name,role,passwordMin:8,columnsMap,options,labels,hints,forms,flags,long,textArea,numbers,pages,pageMap,labelsForAction,tierGroups,
     runData:null,runLoading:false,runAbort:null,runTimer:null,runPick:null,runMetric:'elapsed_ms',runError:'',
     findShop:'',findStatus:'all',findSelection:[],isCopy:false,autoNote:'',autoValues:{},
     discoveries:null,catalogMessage:'',catalogChecked:'',catalogSaved:false,discoveryEnabled:0,historyId:'',historyMonth:'',historyDay:'',historyRange:30,
-    currentPage:1,perPage:20,risk:null,ack:'',
+    inboxView:"all",currentPage:1,perPage:20,risk:null,ack:'',
     db:blank(),page:hash(),drawer:false,mobile:false,dark:false,loading:false,ready:false,busy:false,error:'',err:'',q:'',vendor:'',state:'',selected:[],kind:'',draft:{},chosen:[],imports:[],inline:{},dirty:false,last:'',sample:null
  }),
  computed:{
+    noticePage(){return this.owner&&['channels','alerts'].includes(this.page)},
+    unread(){return this.db.messages.filter(m=>m.state==='unread').length},
+    inboxItems(){
+        const q=this.q.toLowerCase().trim();
+        return this.db.messages.filter(m=>(this.inboxView==='all'?m.state!=='archived':m.state===this.inboxView)&&
+            (!q||[m.title,m.summary,this.channelNames[m.channel],this.deliveryStates[m.status]].join(' ').toLowerCase().includes(q)));
+    },
     onGuests(){return this.page==='guests'&&this.canVisit('guests')},
     guestChanged(){
         const {data,draft}=this.guest;
@@ -267,8 +273,12 @@ mount({
     byVendor(){return Object.fromEntries(this.db.vendors.map(v=>[v.id,v]))},
     subscribed(){return new Set(this.db.subscriptions.map(Number))},
     faved(){return new Set(this.db.favorites.map(Number))},
+    unlisted(){
+        if(admin||!['favorites','subscriptions'].includes(this.page))return [];
+        return this.db[this.page].filter(id=>!this.byId[id]);
+    },
     productPage(){return ['products','subscriptions','favorites','trash','statistics'].includes(this.page)},
-    inlinePage(){return ['settings','system','channels','profile','password'].includes(this.page)},
+    inlinePage(){return ['settings','system','profile','password'].includes(this.page)},
     rows(){
         let list=this.page==='trash'?this.removed:this.list;
         if(this.page==='subscriptions')list=list.filter(p=>this.subscribed.has(+p.id));
@@ -277,7 +287,7 @@ mount({
         return list.filter(p=>(!this.vendor||p.vendor_id==this.vendor)&&(!this.state||this.status(p).key===this.state)&&this.found(p.name,p.pid,p.id,p.place,p.route,this.byVendor[p.vendor_id]?.name));
     },
     logs(){
-       const list=(['events','messages'].includes(this.page)?this.scopedEvents:this.db[this.page])||[];
+       const list=(this.page==='events'?this.scopedEvents:this.db[this.page])||[];
        return list.filter(r=>this.found(r.name,r.note,r.url,r.role,r.channel,r.status,r.monthly,r.yearly,r.id,r.action,r.detail,r.actor,r.slug,r.reason,r.domains,r.created_at,this.byId[r.product_id]?.name,this.byId[r.product_id]?.pid));
     },
     selectable(){
@@ -375,6 +385,8 @@ mount({
     findShop(){this.resetSelection();this.q='';this.findStatus='all';this.err=''},findStatus:'resetSelection',q:'resetSelection',state:'resetSelection',vendor:'resetSelection'},
  beforeUnmount(){this.guest.abort?.abort();this.runStop();document.removeEventListener('visibilitychange',this.runVisibility)},
  mounted(){
+    document.addEventListener('notice-center-dirty',e=>{if(this.noticePage)this.dirty=!!e.detail});
+    document.addEventListener('notice-center-saved',()=>{if(this.noticePage&&!this.dirty)this.reload()});
     document.addEventListener('visibilitychange',this.runVisibility);
     try{this.dark=localStorage.getItem('deskTheme')==='night'}catch{}
     this.syncTheme();
@@ -383,6 +395,18 @@ mount({
     this.reload().then(ok=>{if(ok&&idFromQuery&&this.byId[idFromQuery]&&!admin)this.open('detail',this.byId[idFromQuery])});
  },
  methods:{
+    refreshNotices(){document.dispatchEvent(new Event('notice-center-refresh'))},
+    async markInbox(state,items){
+        if(this.busy||!items.length||admin)return;
+        const keys=items.map(m=>m.key);
+        this.busy=true;
+        try{
+            await this.request('/api/inbox',{state,keys});
+            const ids=new Set(keys);
+            for(const m of this.db.messages)if(ids.has(m.key))m.state=state;
+            msg.success('已更新 '+keys.length+' 条站内消息');
+        }catch(e){msg.error(e.message)}finally{this.busy=false}
+    },
     txt,
     guestResetDraft(){
         const g=this.guest;
@@ -670,7 +694,7 @@ mount({
     },
     title(id){return txt(this.byId[id]?.name)||'套餐 #'+id},
     route(filter=''){
-        this.cancelRisk();this.currentPage=1;this.findStatus='all';this.findSelection=[];this.page=this.canVisit(hash())?hash():'overview';this.mobile=false;this.drawer=false;this.q='';this.vendor='';this.state=filter;this.selected=[];this.err='';this.dirty=false;this.resetForm();window.scrollTo(0,0);
+        this.cancelRisk();this.inboxView='all';this.currentPage=1;this.findStatus='all';this.findSelection=[];this.page=this.canVisit(hash())?hash():'overview';this.mobile=false;this.drawer=false;this.q='';this.vendor='';this.state=filter;this.selected=[];this.err='';this.dirty=false;this.resetForm();window.scrollTo(0,0);
     },
     async go(page,filter=''){
         if(!this.canVisit(page)||this.dirty&&!await confirm('未保存的内容会丢失，确认离开？'))return;
@@ -795,6 +819,8 @@ mount({
                 if(!this.chosen.length)throw Error('请先勾选要更新的字段。');if(this.selected.length>500)throw Error('单次最多修改 500 条记录。');
                 if(await confirm('确认修改 '+this.selected.length+' 个套餐的 '+this.chosen.length+' 个字段？'))await this.execute({action:kind,ids:this.selected,data:Object.fromEntries(this.chosen.map(k=>[k,data[k]]))},true);return;
             }
+            // Native minlength counts UTF-16 units; match the server's character count too.
+            if((kind==='password'||kind==='user')&&data.password&&Array.from(data.password).length<this.passwordMin)throw Error('密码至少需要 '+this.passwordMin+' 个字符。');
             if(kind==='password'){
                 if(data.password!==data.again)throw Error('两次输入的密码不一致。');
                 await this.execute({action:kind,current:data.current,password:data.password});return;
@@ -857,7 +883,7 @@ mount({
     async review(p){
         if(p.status!=='approved'||!this.can('catalog'))return;
         this.open('product');this.draft.name=txt(p.name);this.draft.vurl=p.url;this.draft.remark=p.note||'';
-        this.draft.enabled=0;this.draft.visible=0;this.draft.monitor=0;this.dirty=true;
+        this.draft.enabled=0;this.draft.visible=0;this.draft.monitor=0;this.draft.notify=0;this.dirty=true;
     },
     exportCsv(){
         const rows=this.selected.length?this.list.filter(p=>this.selected.includes(+p.id)):this.rows;

@@ -18,15 +18,42 @@ final class Delivery
         'bark' => 'bark', 'pushplus' => 'pushplus',
     ];
     public const PUBLIC_CHANNELS = ['tg_channel', 'wecom', 'dingtalk', 'feishu', 'webhook'];
-    private const LIFETIME = 1800;
     private const ATTEMPTS = 3;
+    public const POLICY = ['restock' => true, 'price' => true, 'quiet' => '', 'lifetime' => 30, 'attempts' => 3];
+    public const PRICE_TEMPLATE = '【降价提醒】{vendor} · {name}，{period} {old_price} 降至 {price} {currency}';
+
+    public static function validPolicy(mixed $p): bool
+    {
+        return is_array($p) && !array_diff_key($p, self::POLICY)
+            && is_bool($p['restock'] ?? null) && is_bool($p['price'] ?? null)
+            && is_string($p['quiet'] ?? null)
+            && ($p['quiet'] === '' || preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d-(?:[01]\d|2[0-3]):[0-5]\d$/D', $p['quiet']))
+            && is_int($p['lifetime'] ?? null) && $p['lifetime'] >= 5 && $p['lifetime'] <= 30
+            && is_int($p['attempts'] ?? null) && $p['attempts'] >= 1 && $p['attempts'] <= self::ATTEMPTS;
+    }
+
+    public static function policy(): array
+    {
+        $val = DB::table('settings')->where('k', 'notice_policy')->value('val');
+        if ($val === null) {
+            return self::POLICY;
+        }
+        $p = json_decode((string) $val, true);
+        return self::validPolicy($p) ? $p : ['restock' => false, 'price' => false] + self::POLICY;
+    }
+
+    public static function permits(array $policy, string $kind): bool
+    {
+        return in_array($kind, ['restock', 'price'], true) && $policy[$kind]
+            && !Alerts::quiet($policy['quiet'], date('H:i'));
+    }
 
     private static function setting(string $name): mixed
     {
         return json_decode((string) DB::table('settings')->where('k', $name)->value('val'), true);
     }
 
-    private static function channels(): array
+    public static function channels(): array
     {
         $raw = self::setting('channels');
         return is_string($raw)
@@ -34,17 +61,27 @@ final class Delivery
             : [];
     }
 
-    private static function secretConfig(): array
+    public static function siteConfig(): array
     {
         $raw = DB::table('settings')->where('k', 'delivery_secrets')->value('val');
         $keys = $raw ? decrypt($raw) : [];
         if (!is_array($keys)) {
-            return [];
+            throw new \UnexpectedValueException('通知配置不可读');
         }
+        return $keys;
+    }
+
+    public static function effective(#[\SensitiveParameter] array $keys): array
+    {
         $keys['telegram_token'] = ($keys['telegram_token'] ?? '') ?: config('app.telegram_token');
         $keys['telegram_channel'] = ($keys['telegram_channel'] ?? '') ?: config('app.telegram_channel');
         $keys['webhook_hosts'] = ($keys['webhook_hosts'] ?? '') ?: config('mail.inventory_webhook_hosts', '');
         return $keys;
+    }
+
+    private static function secretConfig(): array
+    {
+        return self::effective(self::siteConfig());
     }
 
     /** Read-only capability check for both the web form and CLI. It never opens a transport. */
@@ -145,7 +182,7 @@ final class Delivery
             return;
         }
         $allowed = self::channels();
-        if (!$allowed) {
+        if (!$allowed || !self::permits(self::policy(), $kind)) {
             return;
         }
         $now = date('Y-m-d H:i:s');
@@ -160,6 +197,18 @@ final class Delivery
         if ($kind === 'restock') {
             foreach (array_intersect($allowed, self::PUBLIC_CHANNELS) as $channel) {
                 $write(0, $channel);
+            }
+            // These optional site destinations never replace personal targets.
+            // Bad credentials must not abort the stock transaction.
+            try {
+                $site = self::secretConfig();
+            } catch (Throwable) {
+                $site = [];
+            }
+            foreach (array_intersect($allowed, array_keys(self::PERSONAL)) as $channel) {
+                if (DeliveryTransport::siteEnabled($channel, $site)) {
+                    $write(0, $channel);
+                }
             }
         }
         if (!array_intersect($allowed, array_keys(self::PERSONAL))) {
@@ -179,20 +228,23 @@ final class Delivery
     }
 
     /** The retry classification is conservative: never retry ambiguous receipt. */
-    public static function outcome(string $status, int $attempt): array
+    public static function outcome(string $status, int $attempt, int $cap = self::ATTEMPTS): array
     {
         if ($status === 'retry') {
-            return $attempt >= self::ATTEMPTS ? ['failed', 0] : ['retry', $attempt === 1 ? 60 : 300];
+            return $attempt >= min(self::ATTEMPTS, $cap) ? ['failed', 0] : ['retry', $attempt === 1 ? 60 : 300];
         }
         return [in_array($status, ['sent', 'failed', 'cancelled', 'uncertain', 'expired'], true)
             ? $status : 'uncertain', 0];
     }
 
     /** Recheck current eligibility and the exact event immediately before dispatch. */
-    private static function deliver(object $job, int $baseline, bool $guest): array
+    private static function deliver(object $job, int $baseline, bool $guest, array $policy): array
     {
-        if (strtotime($job->created_at) < max($baseline, time() - self::LIFETIME)) {
+        if (strtotime($job->created_at) < max($baseline, time() - $policy['lifetime'] * 60)) {
             return ['expired', '消息超过有效期，未补发'];
+        }
+        if (!self::permits($policy, $job->kind) || $job->attempts >= $policy['attempts']) {
+            return ['cancelled', '当前处于免打扰时段或投递策略已变更'];
         }
         $allowed = self::channels();
         if (!in_array($job->channel, $allowed, true) || in_array(self::setting('monitor_enabled'), [0, false, '0'], true)) {
@@ -219,7 +271,7 @@ final class Delivery
             $product->price = $price->amount;
             $product->old_price = $price->old_amount;
             $product->period = PriceWatch::PERIODS[$price->period] ?? $price->period;
-            $template = '【降价提醒】{vendor} · {name}，{period} {old_price} 降至 {price} {currency}';
+            $template = self::setting('notice_price_template') ?: self::PRICE_TEMPLATE;
         } elseif ($job->kind === 'restock') {
             $event = DB::table('events')->where('product_id', $product->id)->orderByDesc('id')->first();
             if (!$event || (int) $event->id !== (int) $job->event_id || (string) $event->old_stock !== '0'
@@ -230,6 +282,7 @@ final class Delivery
         } else {
             return ['cancelled', '事件类型无效'];
         }
+        $keys = self::secretConfig();
         $target = '';
         $unsubscribe = null;
         if ($guest) {
@@ -245,12 +298,14 @@ final class Delivery
                 return ['cancelled', '订阅或用户偏好已变化'];
             }
             $target = (string) $profile[self::PERSONAL[$job->channel]];
+        } elseif (isset(self::PERSONAL[$job->channel]) && DeliveryTransport::siteEnabled($job->channel, $keys)) {
+            $target = $keys['site_' . $job->channel];
         } elseif (!in_array($job->channel, self::PUBLIC_CHANNELS, true)) {
             return ['cancelled', '无有效接收人'];
         }
         $body = Alerts::render(is_string($template) ? $template : '', $product, $vendor,
             (string) config('app.url'), $job->created_at);
-        return DeliveryTransport::send($job, $target, self::secretConfig(), $body, $unsubscribe);
+        return DeliveryTransport::send($job, $target, $keys, $body, $unsubscribe);
     }
 
     /** Serialized by an atomic per-job claim; safe with overlapping CLI workers. */
@@ -284,9 +339,10 @@ final class Delivery
         usort($jobs, static fn ($a, $b) => ($a[0] <=> $b[0]) ?: ($a[1] <=> $b[1]));
         foreach (array_slice($jobs, 0, $limit) as [, , $table, $job]) {
             $guest = $table === 'guest_delivery_jobs';
-            if (!Alerts::enabled()) {
+            if (Alerts::readySince() !== $baseline) {
                 break;
             }
+            $policy = self::policy();
             $attempt = (int) $job->attempts + 1;
             $claim = DB::table($table)->where('id', $job->id)->where('status', $job->status)
                 ->where('attempts', $job->attempts)->update([
@@ -297,13 +353,13 @@ final class Delivery
                 continue;
             }
             try {
-                [$raw, $reason] = self::deliver($job, $baseline, $guest);
+                [$raw, $reason] = self::deliver($job, $baseline, $guest, $policy);
             } catch (Throwable) {
                 [$raw, $reason] = ['uncertain', '处理异常，未自动重发'];
             }
-            [$status, $delay] = self::outcome($raw, $attempt);
+            [$status, $delay] = self::outcome($raw, $attempt, $policy['attempts']);
             if ($raw === 'retry' && $status === 'failed') {
-                $reason = '达到三次投递上限';
+                $reason = '已达到投递次数上限';
             }
             $finished = date('Y-m-d H:i:s');
             $update = ['status' => $status, 'reason' => $reason, 'updated_at' => $finished];
@@ -316,10 +372,10 @@ final class Delivery
             }
             $stats[$status]++;
             if (!$guest && $job->kind === 'restock' && $status !== 'retry') {
-                DB::table('alert_log')->insertOrIgnore($update + [
-                    'event_id' => $job->event_id, 'user_id' => $job->user_id, 'channel' => $job->channel,
-                    'created_at' => $job->created_at,
-                ]);
+                $key = ['event_id' => $job->event_id, 'user_id' => $job->user_id, 'channel' => $job->channel];
+                if (!DB::table('alert_log')->insertOrIgnore($update + $key + ['created_at' => $job->created_at])) {
+                    DB::table('alert_log')->where($key)->where('status', 'failed')->update($update);
+                }
             }
         }
         return $stats + ['disabled' => false];

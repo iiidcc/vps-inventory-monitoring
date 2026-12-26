@@ -4,7 +4,8 @@
 <form method="post"><input type="hidden" name="_token" value="<?=e($csrf)?>">
 <label>用户名<input required name="name" autocomplete="username"></label>
 <?php if(!$reg):?><label>一次性恢复码<input required name="recovery" type="password" autocomplete="off"></label><p>请使用在用户中心保存的恢复码。重设后，旧设备将全部退出。</p><?php endif?>
-<label>新密码（12 位起）<input required name="password" type="password" minlength="12" autocomplete="new-password"></label>
-<label>再次输入密码<input required name="repeat" type="password" autocomplete="new-password"></label>
+<?php $min=\App\PasswordPolicy::MIN_LENGTH; ?>
+<label>新密码（至少 <?= $min ?> 个字符）<input required name="password" type="password" minlength="<?= $min ?>" autocomplete="new-password"></label>
+<label>再次输入密码<input required name="repeat" type="password" minlength="<?= $min ?>" autocomplete="new-password"></label>
 <?php if($captcha):?><label>验证码 <?=e($captcha)?><input name="answer" required inputmode="numeric"></label><?php endif?>
 <button>确认<?=e($title)?></button> <a href="/login">返回登录</a></form></article></main></body></html>

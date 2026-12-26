@@ -87,6 +87,7 @@ $fixture['APP_PREVIEW']=true;$fixture['APP_ENV']='staging';$fixture['ALERTS_ENAB
 $app=require __DIR__.'/../config/app.php';
 expectInstall($app['preview']&&!$app['alerts_enabled'],'preview cannot enable delivery');
 require __DIR__.'/../app/GuestRules.php';
+require __DIR__.'/../app/PasswordPolicy.php';
 require __DIR__.'/../routes/install.php';
 $prompt=new LocalPrompt();
 $run=static fn()=>InstallMemory::$command->call($prompt);
@@ -95,7 +96,10 @@ expectInstall($run()===2&&!InstallMemory::$tables,'no non-interactive admin prov
 $prompt->interactive=true;
 expectInstall($run()===2&&!InstallMemory::$tables,'cancel leaves database untouched');
 $prompt->yes=true;
-expectInstall($run()===0&&!InstallMemory::$lock,'empty database setup and release lock');
+$prompt->password=substr(bin2hex(random_bytes(4)),0,7);
+expectInstall($run()===2&&!InstallMemory::$tables&&!InstallMemory::$lock,'reject seven characters before writing');
+$prompt->password=bin2hex(random_bytes(4));
+expectInstall($run()===0&&!InstallMemory::$lock,'accept eight characters on initial install and release lock');
 foreach(['users','subscriptions','vendor_meta','discovery_sources','delivery_jobs','monitor_runs','guest_controls','guest_challenges','guest_subscriptions','guest_delivery_jobs'] as $table){
     expectInstall(isset(InstallMemory::$tables[$table]),$table);
 }

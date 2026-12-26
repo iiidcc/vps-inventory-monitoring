@@ -28,9 +28,9 @@ Artisan::command('stock:install',function(){
         $this->error('用户名只可使用文字、数字、下划线、点、@ 或短横线。');
         return 2;
     }
-    $password=(string)$this->secret('设置管理员密码（至少 12 个字符，最多 72 字节）',false);
-    if(mb_strlen($password)<12||strlen($password)>72||trim($password)!==$password
-        ||str_contains($password,"\0")||!hash_equals($password,(string)$this->secret('再次输入密码',false))){
+    $password=(string)$this->secret('设置管理员密码（至少 8 个字符，最多 72 字节）',false);
+    if(!App\PasswordPolicy::accepts($password)
+        ||!hash_equals($password,(string)$this->secret('再次输入密码',false))){
         $this->error('密码长度、首尾空格或两次输入不符合要求。');
         return 2;
     }

@@ -10,6 +10,60 @@ use Throwable;
 /** No test send endpoint. inspect() only validates local configuration syntax. */
 final class DeliveryTransport
 {
+    public static function valid(
+        string $channel, #[\SensitiveParameter] string $target, #[\SensitiveParameter] array $keys, bool $site = false
+    ): bool {
+        try {
+            return self::build($channel, $target, $keys, '格式检测', '不发送', $site) !== null;
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    public static function siteEnabled(string $channel, #[\SensitiveParameter] array $keys): bool
+    {
+        $field = 'site_' . $channel;
+        return isset(Delivery::PERSONAL[$channel]) && ($keys[$field . '_enabled'] ?? '') === '1'
+            && is_string($keys[$field] ?? null) && self::valid($channel, $keys[$field], $keys, true);
+    }
+
+    public static function domain(string $value): bool
+    {
+        return preg_match('/^[a-z0-9.-]+$/iD', $value)
+            && Monitor::target('https://' . $value . '/', [strtolower($value)], 'json', '', true) !== null;
+    }
+
+    /** Only bounded scalar metadata. Never override content, headers or the endpoint. */
+    public static function parameters(#[\SensitiveParameter] string $value): ?array
+    {
+        if ($value === '') {
+            return [];
+        }
+        $fields = json_decode($value, false, 3);
+        if (!is_object($fields) || count((array) $fields) > 12 || strlen($value) > 2048) {
+            return null;
+        }
+        foreach ($fields as $k => $v) {
+            if (!preg_match('/^[a-zA-Z][a-zA-Z0-9_-]{0,39}$/D', $k)
+                || in_array(strtolower($k), ['title', 'text', 'body', 'url', 'link', 'content', 'prototype', 'constructor'], true)
+                || !is_scalar($v) || (is_float($v) && !is_finite($v)) || strlen((string) $v) > 256
+                || preg_match('/[\x00-\x1F\x7F]|:\/\//', (string) $v)) {
+                return null;
+            }
+        }
+        return (array) $fields;
+    }
+
+    public static function siteSmtp(#[\SensitiveParameter] array $keys): bool
+    {
+        foreach (['smtp_host', 'smtp_username', 'smtp_password', 'smtp_from', 'smtp_name'] as $field) {
+            if (($keys[$field] ?? '') !== '') {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static function inspect(#[\SensitiveParameter] array $secrets, #[\SensitiveParameter] array $profile = []): array
     {
         $checks = [];
@@ -31,14 +85,26 @@ final class DeliveryTransport
 
     /** Returns request material for in-memory use only. Never log or serialize. */
     private static function build(
-        string $channel, #[\SensitiveParameter] string $target, #[\SensitiveParameter] array $keys, string $title, string $body
+        string $channel, #[\SensitiveParameter] string $target, #[\SensitiveParameter] array $keys,
+        string $title, string $body, bool $site = false
     ): ?array {
         $target = trim($target);
         $format = 'json';
         switch ($channel) {
             case 'email':
-                if (!filter_var($target, FILTER_VALIDATE_EMAIL)
-                    || config('mail.mailers.inventory_smtp.transport') !== 'smtp'
+                if (!filter_var($target, FILTER_VALIDATE_EMAIL)) {
+                    return null;
+                }
+                if (self::siteSmtp($keys)) {
+                    if (!self::domain($keys['smtp_host'] ?? '') || ($keys['smtp_port'] ?? '465') !== '465'
+                        || ($keys['smtp_username'] ?? '') === '' || ($keys['smtp_password'] ?? '') === ''
+                        || !filter_var($keys['smtp_from'] ?? '', FILTER_VALIDATE_EMAIL)
+                        || preg_match('/[\x00-\x1f\x7f]/', $keys['smtp_username'] . $keys['smtp_password'] . ($keys['smtp_name'] ?? ''))) {
+                        return null;
+                    }
+                    return ['format' => 'site_mail'];
+                }
+                if (config('mail.mailers.inventory_smtp.transport') !== 'smtp'
                     || config('mail.mailers.inventory_smtp.scheme') !== 'smtps') {
                     return null;
                 }
@@ -66,10 +132,13 @@ final class DeliveryTransport
                 $format = 'form';
                 break;
             case 'bark':
-                if (!preg_match('~^(?:https://api\.day\.app/)?([a-zA-Z0-9_-]{8,160})/?$~D', $target, $m)) {
+                $host = $site ? strtolower($keys['bark_host'] ?? 'api.day.app') : 'api.day.app';
+                $hosts = array_map('trim', explode(',', strtolower($keys['bark_hosts'] ?? '')));
+                if (!self::domain($host) || ($host !== 'api.day.app' && !in_array($host, $hosts, true))
+                    || !preg_match('~^(?:https://' . preg_quote($host, '~') . '/)?([a-zA-Z0-9_-]{8,160})/?$~D', $target, $m)) {
                     return null;
                 }
-                $url = 'https://api.day.app/push';
+                $url = 'https://' . $host . '/push';
                 $data = ['device_key' => $m[1], 'title' => $title, 'body' => $body];
                 break;
             case 'pushplus':
@@ -78,6 +147,12 @@ final class DeliveryTransport
                 }
                 $url = 'https://www.pushplus.plus/send';
                 $data = ['token' => $target, 'title' => $title, 'content' => $body, 'template' => 'txt'];
+                if ($site && ($keys['pushplus_topic'] ?? '') !== '') {
+                    if (!preg_match('/^[a-zA-Z0-9_-]{1,64}$/D', $keys['pushplus_topic'])) {
+                        return null;
+                    }
+                    $data['topic'] = $keys['pushplus_topic'];
+                }
                 break;
             case 'wecom':
             case 'dingtalk':
@@ -115,7 +190,15 @@ final class DeliveryTransport
                 if (!Monitor::target($url, $hosts, 'json', '', true)) {
                     return null;
                 }
-                $data = ['title' => $title, 'text' => $body];
+                $extra = self::parameters($keys['webhook_params'] ?? '');
+                $format = $keys['webhook_format'] ?? 'json';
+                if ($extra === null || !in_array($format, ['json', 'form'], true)
+                    || !preg_match('~^[a-zA-Z0-9._+/=-]{0,512}$~D', $keys['webhook_bearer'] ?? '')) {
+                    return null;
+                }
+                $data = ['title' => $title, 'text' => $body] + $extra;
+                return compact('url', 'data', 'format') + ['bearer' => $keys['webhook_bearer'] ?? '',
+                    'secret' => $keys['webhook_secret'] ?? ''];
                 break;
             default:
                 return null;
@@ -187,6 +270,14 @@ final class DeliveryTransport
         $headers = ['Content-Type: ' . ($json ? 'application/json' : 'application/x-www-form-urlencoded')];
         if ($channel === 'webhook') {
             $headers[] = 'Idempotency-Key: inventory-' . $jobId;
+            if ($request['bearer'] !== '') {
+                $headers[] = 'Authorization: Bearer ' . $request['bearer'];
+            }
+            if ($request['secret'] !== '') {
+                $stamp = (string) time();
+                $headers[] = 'X-Inventory-Timestamp: ' . $stamp;
+                $headers[] = 'X-Inventory-Signature: sha256=' . hash_hmac('sha256', $stamp . '.' . $data, $request['secret']);
+            }
         }
         $reply = '';
         $ch = curl_init($url);
@@ -230,7 +321,7 @@ final class DeliveryTransport
         object $job, #[\SensitiveParameter] string $target, #[\SensitiveParameter] array $keys, string $body,
         #[\SensitiveParameter] ?string $unsubscribe = null
     ): array {
-        if (!Alerts::enabled()) {
+        if (!Alerts::readySince()) {
             return ['cancelled', '禁止通知投递'];
         }
         $footer = "\n购买：" . rtrim((string) config('app.url'), '/') . '/go/' . (int) $job->product_id;
@@ -246,21 +337,29 @@ final class DeliveryTransport
             $body .= "\n取消订阅：" . rtrim((string) config('app.url'), '/') . $unsubscribe;
         }
         $title = $job->kind === 'price' ? '套餐降价提醒' : '套餐补货提醒';
-        return self::dispatch((int) $job->id, $job->channel, $target, $keys, $title, $body);
+        $site = isset($job->user_id) && (int) $job->user_id === 0 && !isset($job->subscription_id);
+        if ($site && ($job->kind !== 'restock' || (isset(Delivery::PERSONAL[$job->channel])
+            && (!self::siteEnabled($job->channel, $keys) || $target !== $keys['site_' . $job->channel])))) {
+            return ['cancelled', '站点接收条件已变化'];
+        }
+        return self::dispatch((int) $job->id, $job->channel, $target, $keys, $title, $body, $site);
     }
 
     private static function dispatch(
         int $id, string $channel, #[\SensitiveParameter] string $target,
-        #[\SensitiveParameter] array $keys, string $title, #[\SensitiveParameter] string $body
+        #[\SensitiveParameter] array $keys, string $title, #[\SensitiveParameter] string $body, bool $site = false
     ): array {
-        if (!Alerts::enabled()) {
+        if (!Alerts::readySince()) {
             return ['cancelled', '禁止通知投递'];
         }
-        $request = self::build($channel, $target, $keys, $title, $body);
+        $request = self::build($channel, $target, $keys, $title, $body, $site);
         if (!$request) {
             return ['failed', '渠道配置或接收信息不完整'];
         }
         try {
+            if ($request['format'] === 'site_mail') {
+                return DeliverySmtp::send($keys, $target, $title, $body);
+            }
             if ($request['format'] === 'mail') {
                 $sent = Mail::mailer('inventory_smtp')->raw($body,
                     static fn ($message) => $message->to(trim($target))->subject($title));

@@ -6,33 +6,24 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Database\QueryException;
 use InvalidArgumentException as Bad;
 final class Workspace{
-    public const SECRET_LABELS=['telegram_token'=>'Telegram Bot Token','telegram_channel'=>'Telegram 频道 ID','wecom'=>'企业微信机器人地址','dingtalk'=>'钉钉机器人地址','dingtalk_secret'=>'钉钉签名密钥','feishu'=>'飞书机器人地址','feishu_secret'=>'飞书签名密钥','webhook'=>'自定义 HTTPS Webhook','webhook_hosts'=>'允许的 Webhook 域名（逗号分隔）'];
     public const DICT=['category'=>'产品分类','region'=>'国家 / 地区','place'=>'机房','route'=>'线路','tag'=>'标签','architecture'=>'架构'];
     private const PERSONAL=['preferences'=>'订阅规则','sessions'=>'登录与设备','recover'=>'密码恢复'];
-    private const MANAGEMENT=['reports'=>'运营统计','groups'=>'角色和用户组','catalog'=>'分类与机房','pricing'=>'多周期价格','affiliate'=>'批量推广链接','import'=>'Excel 表格','channels'=>'渠道配置','sessions'=>'登录日志','system'=>'运行与版本'];
-    private const ROUTE=['subscription'=>'preferences','recovery'=>'recover','revoke'=>'sessions','group'=>'groups','assign'=>'groups','dropgroup'=>'groups','dictionary'=>'catalog','dropdict'=>'catalog','metadata'=>'pricing','aff_preview'=>'affiliate','aff_apply'=>'affiliate','xlsx'=>'import','xlsx_apply'=>'import','secrets'=>'channels','preview_notice'=>'channels','prune'=>'system','queue_update'=>'system','cancel_update'=>'system'];
+    private const MANAGEMENT=['reports'=>'运营统计','groups'=>'角色和用户组','catalog'=>'分类与机房','pricing'=>'多周期价格','affiliate'=>'批量推广链接','import'=>'Excel 表格','channels'=>'通知中心','sessions'=>'登录日志','system'=>'运行与版本'];
+    private const ROUTE=['subscription'=>'preferences','recovery'=>'recover','revoke'=>'sessions','group'=>'groups','assign'=>'groups','dropgroup'=>'groups','dictionary'=>'catalog','dropdict'=>'catalog','metadata'=>'pricing','aff_preview'=>'affiliate','aff_apply'=>'affiliate','xlsx'=>'import','xlsx_apply'=>'import','preview_notice'=>'channels','prune'=>'system','queue_update'=>'system','cancel_update'=>'system'];
     private static function check($flag,string $msg='请核对填写的内容'):void{if(!$flag)throw new Bad($msg);}
-    private static function secrets():array{
-        $raw=DB::table('settings')->where('k','delivery_secrets')->value('val');
-        return $raw?decrypt($raw):[];
-    }
     private static function text(Request $r,string $k,int $max=120):string{
         $v=$r->input($k)??'';self::check(is_string($v)&&mb_strlen($v)<=$max&&!preg_match('/[\x00-\x1f\x7f]/u',$v),'字段过长或格式错误');return trim($v);
     }
     // A host-maintained catalogue outside the web root. A request is data, never a command.
     public static function release():array{
         $none=['offer'=>null,'queued'=>false];
-        if(!config('app.preview')||config('app.env')!=='staging'||DB::connection()->getDatabaseName()!==config('database.staging_database'))return $none;
-        if(!is_file(base_path('approved-update.json'))||!is_file(base_path('release.json')))return $none;
-        $offer=json_decode(file_get_contents(base_path('approved-update.json')),true);
-        $installed=json_decode(file_get_contents(base_path('release.json')),true);
-        if(!is_array($offer)||!isset($offer['from'],$offer['version'],$offer['sha256'])||
-           ($installed['version']??null)!==$offer['from']||!is_string($offer['version'])||
-           !preg_match('/^\d+\.\d+\.\d+(?:-rc\.\d+)?$/D',$offer['version'])||
-           !version_compare($offer['version'],$offer['from'],'>')||
-           !is_string($offer['sha256'])||!preg_match('/^[a-f0-9]{64}$/D',$offer['sha256']))return $none;
+        $offer=ReleaseManager::offer();
+        if(!$offer)return $none;
         $state=json_decode((string)DB::table('settings')->where('k','staging_release')->value('val'),true);
-        return ['offer'=>$offer,'queued'=>($state['expires']??0)>time()&&($state['digest']??'')===$offer['sha256']];
+        $queued=is_int($state['expires']??null)&&$state['expires']>time()&&$state['expires']<=time()+1800
+            &&($state['digest']??'')===$offer['sha256']&&($state['from']??'')===$offer['from']
+            &&($state['version']??'')===$offer['version'];
+        return ['offer'=>$offer,'queued'=>$queued,'releaseUntil'=>$queued ? date('Y-m-d H:i:s',$state['expires']) : null];
     }
     public function screen(Request $r,string $area){
         $u=Portal::account($r);if(!$u)return redirect('/login');
@@ -40,6 +31,7 @@ final class Workspace{
         if($admin)abort_unless(Accounts::owner($u),403);
         $tabs=$admin?self::MANAGEMENT:self::PERSONAL;
         $tab=(string)$r->string('tab',array_key_first($tabs));abort_unless(isset($tabs[$tab]),404);
+        if($tab==='channels')return redirect('/admin#channels');
         $products=DB::table('products')->whereNull('deleted_at')->orderByDesc('sort')->orderBy('id');
         if(!$admin)$products->whereIn('id',DB::table('subscriptions')->where('user_id',$u->id)->select('product_id'));
         $items=$products->get(['id','vendor_id','pid','name','currency','place','route','yearly','monthly'])->keyBy('id');
@@ -82,10 +74,6 @@ final class Workspace{
             }
         }
         if($tab==='affiliate')$view['vendors']=DB::table('vendors')->get(['id','name','adapter']);
-        if($tab==='channels'){
-            $view['saved']=array_keys(self::secrets());
-            $view['channelCheck']=DeliveryTransport::inspect(self::secrets(),$u->profile?decrypt($u->profile):[]);
-        }
         if($tab==='system'){
             $view+=self::release();
             $view['tasks']=DB::table('monitor_heartbeat')->get();
@@ -187,17 +175,6 @@ final class Workspace{
                 $rows=Workbook::read($file->getRealPath());self::check($rows,'工作簿没有数据');
                 return self::prepare($r,$u,'xlsx_apply',$rows);
             case 'aff_apply':case 'xlsx_apply':self::apply($r,$u,$a);break;
-            case 'secrets':
-                $s=self::secrets();$clear=$r->input('forget',[]);
-                self::check(is_array($clear));
-                foreach(self::SECRET_LABELS as $k=>$label){
-                    $value=self::text($r,$k,1600);
-                    if(in_array($k,$clear,true)){unset($s[$k]);continue;}
-                    if($value==='')continue;
-                    if(in_array($k,['wecom','dingtalk','feishu','webhook'],true))self::check(Portal::link($value)&&str_starts_with($value,'https://'),'机器人仅接受 HTTPS 地址');
-                    $s[$k]=$value;
-                }
-                DB::table('settings')->updateOrInsert(['k'=>'delivery_secrets'],['val'=>encrypt($s)]);break;
             case 'preview_notice':
                 $p=DB::table('products')->whereNull('deleted_at')->find($id);self::check($p);
                 $v=DB::table('vendors')->find($p->vendor_id);
@@ -206,12 +183,15 @@ final class Workspace{
                 $catalog=self::release();$offer=$catalog['offer'];
                 self::check($offer&&hash_equals($offer['sha256'],self::text($r,'sha256',64)),'可用版本已变更，请刷新');
                 if($a==='cancel_update'){
+                    self::check($catalog['queued'],'申请已结束，请刷新页面。');
                     DB::table('settings')->where('k','staging_release')->delete();
                     return ['info'=>'已撤回升级申请。已开始的维护操作不受影响。'];
                 }
                 self::check($offer['version']===self::text($r,'version',60),'请逐字输入目标版本号');
-                DB::table('settings')->updateOrInsert(['k'=>'staging_release'],['val'=>json_encode(['digest'=>$offer['sha256'],'expires'=>time()+1800])]);
-                return ['info'=>'已申请测试站升级，30 分钟内需由维护端复核。尚未替换文件。'];
+                DB::table('settings')->updateOrInsert(['k'=>'staging_release'],['val'=>json_encode([
+                    'digest'=>$offer['sha256'],'from'=>$offer['from'],'version'=>$offer['version'],'expires'=>time()+1800
+                ],JSON_THROW_ON_ERROR)]);
+                return ['info'=>'已提交升级申请，30 分钟内需由维护端复核。尚未替换文件。'];
             case 'prune':
                 $days=$r->integer('days');
                 self::check(in_array($days,[30,60,90,180,365],true),'保留天数无效');

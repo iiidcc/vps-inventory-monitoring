@@ -27,3 +27,7 @@ Route::get('/user',[Portal::class,'desk']);
 Route::get('/api/desk',[Portal::class,'data']);
 Route::get('/api/monitor-runs',[App\RunHistory::class,'board'])->middleware('throttle:60,1');
 Route::post('/api/act',[Actions::class,'handle'])->middleware('throttle:100,1');
+Route::match(['get','post'],'/manage/install',[App\InstallerPreview::class,'show'])->middleware('throttle:40,1');
+Route::post('/api/inbox',[App\Inbox::class,'mark'])->middleware('throttle:60,1');
+Route::match(['get','post'],'/manage/records',[App\Records::class,'screen'])->middleware('throttle:60,1');
+require __DIR__.'/notice.php';

@@ -601,3 +601,12 @@ nav a.extraLink .ico:last-child{margin-left:auto;font-size:14px}
  .guestList .filters .text{padding:6px}.guestTable td:nth-child(3) small{max-width:100%}
  .guestList .pager{font-size:12px}
 }
+@media(max-width:650px){
+  .inbox-panel .filters{display:grid;grid-template-columns:1fr;gap:10px}
+  .inbox-panel .filters>*{width:100%;min-width:0}
+  .inbox-panel .scroll table,.inbox-panel tbody,.inbox-panel tr,.inbox-panel td{display:block;width:auto;min-width:0;white-space:normal;word-break:break-word}
+  .inbox-panel thead{display:none}
+  .inbox-panel tr{padding:12px 16px;border-top:1px solid #98a6bd40}
+  .inbox-panel td{padding:5px 0;height:auto;border:none}
+  .inbox-panel .actions{flex-wrap:wrap}
+}

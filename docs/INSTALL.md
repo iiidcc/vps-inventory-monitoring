@@ -1,17 +1,45 @@
-# 安装 VPS 库存监控系统 v3
+# 安装与更新 VPS 库存监控系统 v3.0.0
 
-本指南面向全新安装。旧版 ThinkPHP 不是 v3 的运行依赖。已有站点请先看 [旧版迁移说明](../README.md#旧版迁移说明)，使用新目录和空数据库演练，**不要直接覆盖旧目录、旧库或其备份**。
+| 当前情况 | 适用流程 |
+| --- | --- |
+| 第一次安装，希望在浏览器中完成 | [网页安装](#网页安装)，准备好 PHP 依赖、HTTPS 和本机空库即可 |
+| 第一次安装，手动管理配置文件 | [命令行安装](#命令行安装)，与网页安装二选一 |
+| 已安装 v3.0.0 | [同版本更新](#同版本更新)，保留原有配置、密钥和数据库 |
+| 原系统使用 ThinkPHP 或 `xm_*` 表 | [迁移说明](../README.md#旧版迁移说明)，不能直接复用旧表 |
 
 ## 1. 环境
 
-- Linux + Nginx + PHP-FPM。PHP 8.4 及以上的 8.x 版本，Composer 2，Laravel 13。
-- 开启 PDO MySQL、cURL、mbstring、DOM、XML、OpenSSL、Zip 和 Laravel 所需的标准扩展。检测使用 PHP 8.4 新版 DOM 接口；Excel 导入导出依赖 Zip。PHP CLI 和网站 PHP-FPM 的版本、扩展和 CA 证书必须分别核对。
-- MySQL 5.7.43 或 8.x，InnoDB，utf8mb4。为此应用建立独立空库和专属账号，建表时需在该库有建表、索引和外键权限。运行时只使用本项目的数据库，不使用 MySQL root 账号。
-- 仓库自带编译后的前端文件，运行网站无需 Node.js。可用浏览器通过 HTTPS 访问，监控主机需能解析商家域名并访问其 HTTPS 地址。
+- Linux、Nginx、PHP-FPM、PHP 8.4 或更高的 8.x 版本，Composer 2，Laravel 13。前端已编译，部署不需要 Node.js。
+- 启用 PDO MySQL、cURL、mbstring、DOM、XML、OpenSSL、Zip、fileinfo 等扩展。网站 PHP 和计划任务 PHP 需要分别确认版本、扩展和 CA 证书设置。
+- MySQL 5.7 或 8.x，InnoDB、`utf8mb4`。全新安装使用独立空库和专属非 root 账号，建表时需具备该库的读写、建表、索引和外键权限。网页向导只连接本机数据库。
+- 配置 HTTPS 域名，网站运行目录必须是 `public/`。安装期间先限制外部访问，完成前不要将整个源码目录开放给浏览器。
 
-## 2. 配置
+## 2. 准备文件和依赖
 
-以下命令均在项目根目录执行。示例路径为 `/srv/vps-inventory`；请换成本机实际位置。宝塔用户请将 PHP 命令替换为站点对应版本的 PHP 可执行文件，并用有权限管理该项目的普通系统用户运行。
+[下载当前源码](https://github.com/iiidcc/vps-inventory-monitoring/archive/refs/heads/main.zip) 后解压。下文用 `/srv/vps-inventory` 表示包含 `artisan` 和 `composer.json` 的项目根目录；请换成实际路径。宝塔可使用面板的 Composer 工具，或由有权限管理该目录的用户执行：
+
+```sh
+cd /srv/vps-inventory
+composer install --no-dev --prefer-dist --optimize-autoloader
+composer check-platform-reqs --no-dev
+```
+
+Composer 的安装脚本会创建必要目录。如果禁用了脚本，另行执行 `php bootstrap/setup.php`。首次解析依赖后保留生成的 `composer.lock`。PHP-FPM 和任务用户需要能读取配置文件并写入 `storage/`、`bootstrap/cache/`。
+
+## 3. 初始化
+
+### 网页安装
+
+1. 按[网站配置](#4-web-服务与-go-跳转)设置运行目录、HTTPS 和路由。先不要创建 `.env`，不要执行 `key:generate` 或导入 SQL。
+2. 仅安装期间允许 PHP-FPM 在根目录创建文件。根目录与 `storage/` 要在同一文件系统，支持硬链接、文件锁和同步写盘。
+3. 访问 `https://你的域名/install`，完成环境检查、空库连接、站点与管理员设置、确认安装和完成页。无需安装码。
+4. 确认生成 `.env` 与 `storage/installed.lock` 后，备份配置及应用密钥，收回根目录临时写权限，通过 `/login` 登录。不要重新运行初始化。
+
+完整示例、权限要求和中断处理见[网页安装指南](WEB-INSTALL.md)。如果已出现安装锁或 `storage/install.pending`，先检查原目录与数据库状态，不能靠删除标记重试。
+
+### 命令行安装
+
+仅用于**尚未初始化的新目录和空库**。先按上文安装依赖：
 
 ```sh
 cd /srv/vps-inventory
@@ -19,50 +47,43 @@ cp -n .env.example .env
 chmod 600 .env
 ```
 
-在站点对外开放前编辑 `.env`。保留 `APP_KEY=` 这一行，稍后生成。不要在仓库中提交实际配置。
+按下表编辑 `.env`。保留 `APP_KEY=` 这一行，稍后生成。网站进程和计划任务使用不同用户时，通过受限用户组分配读取权限。不要将含真实配置的文件提交到仓库。
 
 | 变量 | 设置 |
 | --- | --- |
-| `APP_ENV`、`APP_PREVIEW` | 正式站为 `production`、`false`；隔离预览站为 `staging`、`true`。 |
-| `APP_URL` | 正式站 HTTPS 根地址，如 `https://inventory.example.com`，不带路径或参数。用于站内 GO 链接。 |
-| `DB_HOST`、`DB_PORT` | MySQL 主机与端口，默认 `127.0.0.1:3306`。 |
-| `DB_DATABASE`、`DB_USERNAME`、`DB_PASSWORD` | 当前站点的数据库名、独立账号及密码；用户名不必等于库名。 |
-| `DB_PRODUCTION_DATABASE`、`DB_STAGING_DATABASE` | 分别填写正式、预览库名，不可相同。当前环境对应的值必须与 `DB_DATABASE` 一致。只搭正式站时，预览库名可保留不同的占位名称，不必创建该库。 |
-| `VENDOR_PARALLELISM` | 同时处理的商家数，默认 1，最多 4。同一商家的套餐仍按序访问。 |
-| `ALERTS_ENABLED` | **保持 `false`**。库存检测、订阅管理和历史查询不需要启动通知。 |
-
-预览站只接受来自 `127.0.0.1` 的应用请求，还应在 Web 服务层限制访问，不能将它反向代理为公开站点。正式环境使用 Secure 会话 Cookie，必须通过 HTTPS 登录。务必让 PHP-FPM、CLI 用户可读取配置；如果是不同用户，请用受限的专属用户组分配权限。
-
-## 3. 初始化
+| `APP_ENV`、`APP_PREVIEW` | 保持示例值 `production` 和 `false`。 |
+| `APP_URL` | 站点 HTTPS 根地址，例如 `https://inventory.example.com`，不带路径或参数。用于生成 GO 和退订链接。 |
+| `DB_HOST`、`DB_PORT` | MySQL 地址和端口，默认 `127.0.0.1:3306`。 |
+| `DB_DATABASE`、`DB_USERNAME`、`DB_PASSWORD` | 库名、独立账号及密码；用户名不必等于库名。 |
+| `DB_PRODUCTION_DATABASE` | 必须与 `DB_DATABASE` 一致，否则程序会阻止启动。 |
+| `DB_STAGING_DATABASE` | 保留与当前库不同的占位名称即可，不需要再创建一个库。 |
+| `VENDOR_PARALLELISM` | 同时处理的商家数，默认 1，最多 4。同一商家的套餐按序访问。 |
+| `ALERTS_ENABLED` | 默认 `false`。只查库存时无需开启。 |
 
 ```sh
-composer install --no-dev --prefer-dist --optimize-autoloader
-composer check-platform-reqs --no-dev
 php artisan key:generate
 php artisan stock:install
 ```
 
-- Composer 安装时会运行 `php bootstrap/setup.php` 创建必要目录。若禁用了 Composer 脚本，需先手动执行该命令。没有锁文件时，首次安装会解析依赖并生成 `composer.lock`，请保留用于后续一致部署。
-- `storage/`、`bootstrap/cache/` 必须可由 PHP-FPM 和任务用户读写。不要让整站可写。单独备份 `.env` 中的应用密钥，已有站点不可重新执行 `key:generate`，否则原有加密资料可能无法读取。
-- `stock:install` 仅允许在交互式命令行和空库执行。按提示输入首个管理员用户名、自定密码并确认目标库。密码不回显，至少 12 个字符、最多 72 字节。**不存在内置用户名或默认密码。**
-- 安装器按顺序创建 `schema.sql`、`operations.sql`、`delivery.sql`、`discovery.sql`、`runs.sql` 中的表，加上游客订阅表，再创建管理员。无需预先导入 SQL。建表中断后 MySQL 可能保留部分表；核对出错原因，再改用另一个空库初始化。不要向已有业务库重复导入。
-- 若环境变量变更但旧值仍在使用，请先检查站点配置缓存。使用配置缓存的部署需在新环境生效前重新生成，不能把测试站缓存复制到正式站。
+按提示输入首个管理员用户名、密码并确认目标库。没有内置管理员账号或默认密码。管理员和普通用户的密码均至少 8 个字符、最多 72 字节，不含首尾空格。初始化仅在交互式终端运行，不覆盖非空数据库。不要把首次生成密钥的步骤用于已有账号和订阅的站点。
 
-### 游客订阅增量更新
+## 同版本更新
 
-已有 v3.0.0 站点从 main 获取含此功能的提交，仍使用原版本号。切换前备份数据库、代码、配置及 APP_KEY，暂停投递并保持 `ALERTS_ENABLED=false`。在新版本目录使用**同一环境的配置与密钥**执行：
+这次仍是 **v3.0.0**。请使用[本次更新代码所在的主分支](https://github.com/iiidcc/vps-inventory-monitoring/tree/main)或 Release 顶部提供的固定源码包。GitHub 页面下方自动生成的 Source code 对应最初的标签，不含本次功能。
+
+1. **先备份**原代码、数据库、`.env`、原 `APP_KEY` 及需保留的自定义资源，记录原有任务。暂停调度与投递，保持 `ALERTS_ENABLED=false`。更新期间避免并发写入。
+2. 将新代码解压到独立目录，安装依赖。使用原站配置和应用密钥，保留原数据库；如果使用了配置缓存，清理旧缓存并确认当前连接指向预期库。**不要重新生成密钥、访问安装向导或执行 `stock:install`。**
+3. 在新目录执行下列两条增量命令。已有兼容表会保留，缺少的表会创建。若报告表结构不兼容，停止切换，核对备份和原表；不要删除原表。
 
 ```sh
 php artisan stock:guest-install
+php artisan stock:inbox-install
 ```
 
-该命令仅增加 `guests.sql` 与 `guest-delivery.sql` 中的四张表并初始化默认关闭的总开关。重跑不会清空已有配置；不兼容的实验表会中止升级，请勿把预览库导入正式库。新装由 `stock:install` 自动完成。确认注册开关、原有套餐与订阅不变后再切换。回滚时先停投递并恢复旧代码，保留新增表以免丢失数据。
+4. 第一条核对游客相关的四张表，首次创建独立开关时默认关闭；第二条核对 `inbox_states`，记录个人消息的已读、未读和归档状态。全新安装已包含这些表。
+5. 将 Web 运行目录和计划任务同时切换到新代码，检查登录、套餐数、推广链接、原有订阅、消息中心与投递记录。先恢复库存监控，核对队列后再按原需求恢复其他任务。需要回退时使用原代码与配置，保留新增表和更新期间产生的数据。
 
-如需启用真实订阅，请先核对全站允许订阅、监控、商家与套餐通知开关、可用渠道及 HTTPS 地址。确认允许发送后再开启全局投递，配置每分钟执行 `stock:tick`、`stock:deliver`，等待静默校准和投递任务就绪。站长进入「用户与内容 → 游客订阅」选择渠道，开启并保存。首次校准不补发历史库存。
-
-- 关闭游客订阅不开放注册，不影响已有账号；关闭后退订链接仍有效。渠道设置变更会使未完成验证失效。
-- 正式站不回显验证码。验证码有效 10 分钟、最多尝试 5 次，120 秒后可重申请。投递任务近 5 分钟未正常执行时隐藏新入口。
-- 生产接收地址和退订凭证加密保存，请妥善备份 APP_KEY。预览站使用虚构资料和页面测试码，不能替代真实渠道验证。
+本次包含新增表，不适用只替换文件的[离线增量更新](OFFLINE-UPDATE.md)。
 
 ## 4. Web 服务与 GO 跳转
 
@@ -78,6 +99,7 @@ location / {
 
 location = /index.php {
     include fastcgi_params;
+    fastcgi_param HTTPS $https if_not_empty;
     fastcgi_param SCRIPT_FILENAME $document_root/index.php;
     fastcgi_pass unix:/run/php/php8.4-fpm.sock;
 }
@@ -86,7 +108,7 @@ location ~ \.php(?:/|$) { return 404; }
 location ~ /\.(?!well-known) { deny all; }
 ```
 
-宝塔若已通过面板设置运行目录、PHP-FPM 和证书，保留对应配置，通常只需在「伪静态」放置上述 `location /` 段，不要重复定义已有的位置块。**移除本项目旧 ThinkPHP 的 `/index.php?s=$1` 规则**。新路由读取原始路径，GO 出站使用临时签名，不能增删、重排或改写查询参数。首页能开启但购买跳转报 403 时，请检查此处、主机时间和链接有效期。
+如果 `fastcgi_params` 已传递 HTTPS 标记，不要重复定义。宝塔若已通过面板设置运行目录、PHP-FPM 和证书，保留对应配置，通常只需在「伪静态」放置上述 `location /` 段，不要重复定义已有的位置块。**移除本项目旧 ThinkPHP 的 `/index.php?s=$1` 规则**。新路由读取原始路径，GO 出站使用临时签名，不能增删、重排或改写查询参数。首页能开启但购买跳转报 403 时，请检查此处、主机时间和链接有效期。
 
 访问 `/login` 登录后进入 `/admin`。新站没有预置商家和套餐，空列表正常。按 [README](../README.md#添加第一批套餐) 添加商家和套餐，区分检测 URL 和购买 URL。启用监控的商家与套餐才参与检查，是否公开展示另行设置。
 
@@ -108,12 +130,16 @@ php artisan stock:tick --calibrate
 
 - 普通检测按当前分级间隔执行，未到期时不记空轮；两轮起显示趋势。初次启用通知时可能执行建立通知基线所需的校准。
 - 启用定时发现的商家可另排 `php artisan stock:discover --no-interaction`，例如每小时运行一次；它只处理到期的来源，不自动发布套餐。
-- `php artisan stock:prune` 会删除超过 180 天的检查和设备记录。需要保留历史时不要调度它。
-- 也可以改用 Laravel 的 `schedule:run`，但它同时安排库存、发现、清理和投递命令。**只做静默监控时直接运行上述库存命令，不启动完整调度器或投递任务。**
+- `php artisan stock:prune` 清理过期的游客验证码，以及超过后台保留周期的检测和设备记录（默认 180 天）。登录和审计记录不在此列。
+- 或者只设置每分钟执行一次 `php artisan schedule:run`。内置调度每分钟安排库存和投递，每小时第 19 分钟安排目录发现，每天 03:38 安排过期清理。**不要同时安排重复的单项任务。** 只需查库存时，使用上面的 `stock:tick` 即可。
 
 ## 6. 可选功能
 
-通知默认关闭。正式站明确需要时，先在「扩展管理 → 渠道配置」配置所需渠道，核对商家、套餐、系统与接收人的通知偏好。邮件使用 SMTPS 465，Webhook 需配置允许的域名。仅在确认需要真实投递时再设置 `ALERTS_ENABLED=true` 并安排独立的 `php artisan stock:deliver`。预览站禁用投递。切换、恢复或迁移时应先暂停投递，核对历史队列。
+通知默认关闭。登录管理后台，在[通知中心](NOTIFY.md)配置渠道、模板和免打扰，检查商家、套餐及用户的接收偏好。消息预览只生成文案，不联系服务商。SMTP 支持 SMTPS 465，自定义 Webhook 需要精确的允许域名。
+
+需要发送时，再开启 `ALERTS_ENABLED=true`，确认配置生效并让 `php artisan stock:deliver --no-interaction` 每分钟执行一次。库存任务和投递任务各有职责；仅开启渠道开关不会发送消息。
+
+**游客订阅**与开放注册无关。在「用户与内容 → 游客订阅」选择渠道并开启入口。系统还会核对订阅权限、渠道可用性、校准状态和最近五分钟的投递任务记录。验证码有效期 10 分钟，最多验证 5 次，120 秒后可重新申请。关闭入口不影响已有退订链接。
 
 如需修改 Vue 管理界面，编辑 `ui/desk.html`、`ui/fields.html` 或 `public/desk.js`、`public/desk.css`，在开发机执行：
 
@@ -130,4 +156,4 @@ cd ..
 for f in tests/*.php; do php "$f" || exit 1; done
 ```
 
-生产站升级应在新目录展开已核验的发行包，先备份数据库和配置，对照对应版本的迁移说明，再切换网站入口。后台的预览更新申请只处理由运维人员预先批准的包信息，不替代正式站部署。
+离线脚本会跳过缺少专用依赖或数据库的用例。空库集成检查只允许使用可丢弃的独立数据，不能指向现有业务库。

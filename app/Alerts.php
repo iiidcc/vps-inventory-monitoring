@@ -47,6 +47,20 @@ final class Alerts
         if (!self::enabled()) {
             return null;
         }
+        return self::workerBaseline();
+    }
+
+    /** Read-only status for a bound owner dashboard. Not a transport permission. */
+    public static function workerBaseline(): ?int
+    {
+        if (config('app.preview', true) !== false || config('app.env') !== 'production'
+            || config('app.alerts_enabled', false) !== true
+            || !(string) config('database.production_database')
+            || config('database.connections.mysql.database') !== config('database.production_database')
+            || DB::connection()->getDatabaseName() !== config('database.production_database')
+            || self::origin((string) config('app.url'), true) === '') {
+            return null;
+        }
         $file = self::marker();
         clearstatcache(true, $file);
         $state = is_file($file) ? (string) @file_get_contents($file) : '';

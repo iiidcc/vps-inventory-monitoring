@@ -162,16 +162,16 @@ $banner = strtr($banner, ['{vendor}' => $brand, '{coupon}' => $coupon, '{discoun
             </div>
             <div class="gActions">
                 <a id="gLogin" href="/user">已有账号？登录订阅</a>
-                <button type="submit" id="gSend"><?= $guestPreview?'获取测试码':'发送验证码' ?></button>
+                <button type="submit" id="gSend"><?= $guestPreview?'获取示例码':'发送验证码' ?></button>
             </div>
         </form>
         <form id="gVerify" method="dialog" autocomplete="off" hidden>
             <?php if ($guestPreview): ?>
             <div class="gProof">
-                <div>测试码 <strong id="gSampleCode"></strong></div>
-                <button type="button" id="gFill" class="gText">填入测试码</button>
+                <div>示例码 <strong id="gSampleCode"></strong></div>
+                <button type="button" id="gFill" class="gText">填入示例码</button>
             </div>
-            <label for="gCode">输入 6 位测试码</label>
+            <label for="gCode">输入 6 位示例码</label>
             <?php else: ?>
             <div class="gProof" id="gSent" role="status"></div>
             <label for="gCode">输入 6 位验证码</label>

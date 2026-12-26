@@ -163,7 +163,7 @@ final class GuestSubscriptions
                 'options'=>json_encode($o,JSON_THROW_ON_ERROR),'attempts'=>0,'expires_at'=>now()->addSeconds($ttl)
             ]);
             $response=['challenge'=>$id,'expires_in'=>$ttl];
-            if($preview)$response+=['preview_code'=>$code,'message'=>'仅限测试站演示，未发送验证码，未验证接收渠道归属。'];
+            if($preview)$response+=['preview_code'=>$code,'message'=>'示例码仅用于预览，不会发送消息或验证接收人身份。'];
             else $response['message']='申请已提交。请在 10 分钟内填写收到的验证码。';
             return response()->json($response)->header('Cache-Control','no-store');
         },3);
@@ -205,7 +205,7 @@ final class GuestSubscriptions
                 'cancel_cipher'=>$preview?null:Crypt::encryptString($token),'created_at'=>now(),'updated_at'=>now()];
             DB::table('guest_subscriptions')->insert($o);
             $result=['preview'=>$preview,'mask'=>$o['mask'],'unsubscribe'=>$path,
-                'message'=>$preview?'测试订阅已保存，不会发送通知。':'订阅成功，请保存专属退订链接。'];
+                'message'=>$preview?'已保存此订阅，不会发送通知。':'订阅成功，请保存专属退订链接。'];
             if($preview)$result['preview_text']=GuestRules::sample($o,trim(strip_tags($p->name)),(string)$p->currency,$path);
             return response()->json($result)->header('Cache-Control','no-store');
         },3);
