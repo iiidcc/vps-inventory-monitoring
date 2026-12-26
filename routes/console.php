@@ -23,12 +23,16 @@ Artisan::command('stock:discover',function(){
     $this->info(json_encode(App\Jobs::record('discovery',fn()=>DiscoverySchedule::tick()),JSON_UNESCAPED_UNICODE));
 })->purpose('Preview due vendor catalogues; never add products or send notices.');
 Artisan::command('stock:deliver',function(){
-    $this->info(json_encode(App\Jobs::record('delivery',fn()=>App\Delivery::tick())));
+    $this->info(json_encode(App\Jobs::record('delivery',function(){
+        $codes=App\GuestChallenges::tick(5);
+        return App\Delivery::tick()+['guest_verification'=>$codes];
+    })));
 })->purpose('Deliver eligible queued events in production; hard disabled on staging.');
 Artisan::command('stock:prune',function(){
     $this->info(json_encode(App\Jobs::record('retention',function(){
         $cut=now()->subDays(180);
-        return ['expired_checks'=>DB::table('checks')->where('created_at','<',$cut)->delete(),
+        return ['expired_codes'=>DB::table('guest_challenges')->where('expires_at','<=',now())->delete(),
+            'expired_checks'=>DB::table('checks')->where('created_at','<',$cut)->delete(),
             'expired_devices'=>DB::table('devices')->where('last_seen','<',$cut)->delete()];
     })));
 })->purpose('Expire obsolete checks and device metadata, never subscriptions or events.');
@@ -38,3 +42,7 @@ Artisan::command('stock:release',function(){
     $this->line($catalog['offer']['sha256']);
     return 0;
 })->purpose('Report the approved staging package request to the maintenance tool.');
+Artisan::command('stock:guest-install',function(){
+    App\GuestSchema::install();
+    $this->info('已核对游客订阅表。未修改用户注册、已有开关或通知配置。');
+})->purpose('为 v3.0.0 增量安装游客订阅；请先备份，保持通知关闭。');

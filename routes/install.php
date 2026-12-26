@@ -37,7 +37,7 @@ Artisan::command('stock:install',function(){
     $row=['name'=>$admin,'role'=>'admin','password'=>password_hash($password,PASSWORD_DEFAULT),'profile'=>encrypt([])];
     unset($password);
     $queries=[];
-    foreach(['schema.sql','operations.sql','delivery.sql','discovery.sql','runs.sql'] as $file){
+    foreach(['schema.sql','operations.sql','delivery.sql','discovery.sql','runs.sql','guests.sql','guest-delivery.sql'] as $file){
         $raw=file_get_contents(database_path($file));
         if(!$raw)throw new RuntimeException('Missing schema: '.$file);
         foreach(explode(';',preg_replace('/^\s*--[^\n]*/m','',$raw)) as $statement){
@@ -57,6 +57,8 @@ Artisan::command('stock:install',function(){
     try{
         if($exists())throw new RuntimeException('Database is no longer empty.');
         foreach($queries as $sql)$db->statement($sql);
+        $db->table('guest_controls')->insert(['id'=>1,'enabled'=>0,'revision'=>1,
+            'channels'=>implode(',',App\GuestRules::CHANNELS),'updated_at'=>date('Y-m-d H:i:s')]);
         $db->table('users')->insert($row);
     }finally{
         $db->selectOne('SELECT RELEASE_LOCK(?) AS released',[$key]);

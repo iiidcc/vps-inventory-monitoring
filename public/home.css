@@ -55,3 +55,56 @@ tbody tr:hover {background:#f5f5f5}
 td .btn {padding:5px 10px; font-size:12px; line-height:1.5; border-radius:3px}
 .badge-hot {display:inline-block; min-width:10px; padding:3px 6px; font-size:12px; font-weight:700; line-height:12px; color:white; white-space:nowrap; vertical-align:baseline; background:red; border-radius:10px}
 time {display:block; color:#666; font-size:12px}
+
+/* Guest notifications retain the existing primary table actions. */
+.guestPriceLink,#guestDialog .gText {border:none;background:transparent;padding:0;color:#235da4;cursor:pointer}
+.guestPriceLink {display:block;font-size:12px;line-height:17px;margin:3px auto 0}
+.guestPriceLink:hover,#guestDialog .gText:hover {text-decoration:underline}
+body:has(#guestDialog[open]) {overflow:hidden}
+#guestDialog {width:min(482px,calc(100vw - 24px));max-width:none;max-height:calc(100vh - 26px);max-height:calc(100dvh - 26px);margin:auto;padding:0;border:none;border-radius:12px;box-shadow:0 14px 60px #0c214239;overscroll-behavior:contain;color:#243854;background:white;line-height:1.5}
+#guestDialog::backdrop {background:rgba(18,35,62,.46)}
+#guestDialog [hidden] {display:none}
+#guestDialog .gHeading {display:flex;align-items:center;gap:10px;padding:14px 22px;border-bottom:1px solid #e5ebf1;color:#235da4}
+#guestDialog h2 {font-family:inherit;font-size:19px;font-weight:600;line-height:1.5;margin:0;color:#162c49;outline:none}
+#gClose {margin-left:auto;line-height:32px;font-size:24px;color:#53657f;width:32px;padding:0;background:none;border:none;cursor:pointer;border-radius:5px}
+#gClose:hover {background:#f1f5fb}
+#guestDialog .gContent {padding:16px 22px 22px}
+#gPlan {font-weight:600;overflow-wrap:anywhere;max-height:4.5em;overflow-y:auto}
+#gNotice {font-size:13px;color:#80551b;background:#fff7e6;padding:9px 12px;border-radius:6px;margin-bottom:16px}
+#guestDialog[data-mode=live] #gNotice {color:#254f83;background:#edf5ff}
+#guestDialog #gExpiry {font-variant-numeric:tabular-nums}
+#guestDialog label,#guestDialog legend {display:block;font-weight:500}
+#guestDialog input:not([type=checkbox]),#guestDialog select {display:block;padding:8px 10px;background:white;width:100%;min-width:0;height:40px;border:1px solid #c5d2e1;border-radius:6px;font:inherit;color:#223957;margin-top:5px}
+#guestDialog input:focus,#guestDialog select:focus,#guestDialog button:focus-visible {outline:2px solid #5e9bea;outline-offset:1px}
+#guestDialog small {font-size:12px;color:#526883;margin-top:5px;font-weight:400}
+#guestDialog small:not(legend small) {display:block}
+#guestDialog fieldset {min-width:0;padding:0;border:none;margin:15px 0 0}
+#guestDialog legend {padding:0 0 6px}
+#guestDialog legend small {margin-left:4px}
+#guestDialog .gSplit {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#guestDialog fieldset label {cursor:pointer;display:flex;align-items:center;gap:8px;border:1px solid #d5dfe9;border-radius:6px;background:#fff;padding:9px 10px}
+#guestDialog fieldset label:has(input:checked) {background:#f0f6ff;color:#1957a5;border-color:#8eb7ef}
+#guestDialog input[type=checkbox] {width:16px;height:16px;accent-color:#2469b9}
+#guestDialog :is(.gInline,.gProof,.gActions) {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+#guestDialog .gInline,#gExtra {margin-top:13px}
+#guestDialog .gActions {margin-top:20px;padding-top:16px;border-top:1px solid #e4ecf5}
+#guestDialog .gActions a {color:#235da4}
+#guestDialog .gActions button:not(.gText) {border:1px solid #205ba1;color:white;background:#2469b9;border-radius:6px;padding:9px 17px;font-weight:500;cursor:pointer}
+#guestDialog .gActions button:not(.gText):hover {background:#19559a}
+#guestDialog button:disabled {cursor:not-allowed;opacity:.6}
+#guestDialog[aria-busy] button:disabled {cursor:wait}
+#guestDialog .gProof {background:#edf5ff;color:#254f83;padding:12px;border-radius:6px;margin-bottom:14px}
+#gSampleCode {font-size:20px;letter-spacing:.1em;margin-left:5px;color:#183962;font-variant-numeric:tabular-nums}
+#gError:not(:empty) {margin-top:13px;padding:10px 12px;border-radius:6px;background:#fff0f0;color:#9e271f;overflow-wrap:anywhere}
+#gResult {color:#146346;overflow-wrap:anywhere}
+#gPreviewDetails {margin-top:15px}
+#gPreviewDetails summary {color:#235da4;cursor:pointer}
+#gPreviewText {margin:7px 0 0;background:#f5f8fc;border-radius:5px;padding:10px;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+@media(max-width:520px) {
+    #guestDialog .gHeading {padding:10px 15px}
+    #guestDialog .gContent {padding:14px 15px 17px}
+    #guestDialog .gActions {margin-top:16px;padding-top:12px}
+    #guestDialog .gActions button:not(.gText) {padding:9px 12px}
+    #guestDialog input:not([type=checkbox]),#guestDialog select {font-size:16px}
+    #guestDialog #gExtra {grid-template-columns:minmax(88px,2fr) minmax(136px,3fr)}
+}

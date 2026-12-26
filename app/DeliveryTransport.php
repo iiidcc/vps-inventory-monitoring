@@ -212,9 +212,23 @@ final class DeliveryTransport
             $result === false && !$errno ? -1 : $errno);
     }
 
+    /** A code has a fixed, link-free template, distinct from all event messages. */
+    public static function verification(
+        int $id, string $channel, #[\SensitiveParameter] string $target, #[\SensitiveParameter] array $keys,
+        #[\SensitiveParameter] string $code
+    ): array {
+        if (!Alerts::readySince() || $id <= 0 || !isset(Delivery::PERSONAL[$channel])
+            || !preg_match('/^[0-9]{6}$/D', $code)) {
+            return ['cancelled', '当前不可发送验证码'];
+        }
+        return self::dispatch($id, $channel, $target, $keys, '库存订阅验证码',
+            '您的免注册订阅验证码为 ' . $code . '，仅用于本次确认。请勿转发；非本人操作请忽略。');
+    }
+
     /** Called only after a successful single-use claim by the worker. */
     public static function send(
-        object $job, #[\SensitiveParameter] string $target, #[\SensitiveParameter] array $keys, string $body
+        object $job, #[\SensitiveParameter] string $target, #[\SensitiveParameter] array $keys, string $body,
+        #[\SensitiveParameter] ?string $unsubscribe = null
     ): array {
         if (!Alerts::enabled()) {
             return ['cancelled', '禁止通知投递'];
@@ -224,8 +238,25 @@ final class DeliveryTransport
             || preg_match('/[\/\\\\@=]|(?<![0-9])[.:]|[.:](?![0-9])/u', substr($body, 0, -strlen($footer)))) {
             return ['failed', '购买链接格式不符合规则'];
         }
+        if (isset($job->subscription_id) || $unsubscribe !== null) {
+            if (empty($job->subscription_id) || !isset(Delivery::PERSONAL[$job->channel])
+                || !preg_match('~^/guest/unsubscribe#[a-f0-9]{64}$~D', $unsubscribe ?? '')) {
+                return ['failed', '退订链接格式不符合规则'];
+            }
+            $body .= "\n取消订阅：" . rtrim((string) config('app.url'), '/') . $unsubscribe;
+        }
         $title = $job->kind === 'price' ? '套餐降价提醒' : '套餐补货提醒';
-        $request = self::build($job->channel, $target, $keys, $title, $body);
+        return self::dispatch((int) $job->id, $job->channel, $target, $keys, $title, $body);
+    }
+
+    private static function dispatch(
+        int $id, string $channel, #[\SensitiveParameter] string $target,
+        #[\SensitiveParameter] array $keys, string $title, #[\SensitiveParameter] string $body
+    ): array {
+        if (!Alerts::enabled()) {
+            return ['cancelled', '禁止通知投递'];
+        }
+        $request = self::build($channel, $target, $keys, $title, $body);
         if (!$request) {
             return ['failed', '渠道配置或接收信息不完整'];
         }
@@ -235,7 +266,7 @@ final class DeliveryTransport
                     static fn ($message) => $message->to(trim($target))->subject($title));
                 return $sent ? ['sent', 'SMTP 已接受'] : ['uncertain', 'SMTP 未返回送达结果'];
             }
-            return self::https($request, $job->channel, (int) $job->id);
+            return self::https($request, $channel, $id);
         } catch (Throwable) {
             return ['uncertain', '发送异常，禁止自动重发'];
         }

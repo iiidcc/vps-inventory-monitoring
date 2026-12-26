@@ -5,7 +5,8 @@ declare(strict_types=1);
 if(PHP_SAPI!=='cli'||class_exists('Illuminate\Support\Facades\DB',false))exit(2);
 final class InstallMemory {
     public static ?Closure $command=null;
-    public static array $tables=[],$admin=[];
+    public static array $tables=[],$admin=[],$guests=[];
+    private string $current='';
     public static bool $lock=false;
     public static function command(string $name,Closure $fn):self {
         if($name!=='stock:install')throw new LogicException('unexpected command');
@@ -31,10 +32,16 @@ final class InstallMemory {
         self::$tables[$m[1]]=true;
     }
     public function table(string $name):self{
-        if($name!=='users'||!isset(self::$tables['users']))throw new LogicException('wrong table');
+        if(!in_array($name,['users','guest_controls'],true)||!isset(self::$tables[$name]))throw new LogicException('wrong table');
+        $this->current=$name;
         return $this;
     }
-    public function insert(array $row):void{self::$admin=$row;}
+    public function insert(array $row):void{
+        if(!self::$lock)throw new LogicException('missing install lock');
+        if($this->current==='users')self::$admin=$row;
+        elseif($this->current==='guest_controls')self::$guests=$row;
+        else throw new LogicException('no table selected');
+    }
 }
 class_alias(InstallMemory::class,'Illuminate\Support\Facades\DB');
 class_alias(InstallMemory::class,'Illuminate\Support\Facades\Artisan');
@@ -79,6 +86,7 @@ try{
 $fixture['APP_PREVIEW']=true;$fixture['APP_ENV']='staging';$fixture['ALERTS_ENABLED']=true;
 $app=require __DIR__.'/../config/app.php';
 expectInstall($app['preview']&&!$app['alerts_enabled'],'preview cannot enable delivery');
+require __DIR__.'/../app/GuestRules.php';
 require __DIR__.'/../routes/install.php';
 $prompt=new LocalPrompt();
 $run=static fn()=>InstallMemory::$command->call($prompt);
@@ -88,9 +96,11 @@ $prompt->interactive=true;
 expectInstall($run()===2&&!InstallMemory::$tables,'cancel leaves database untouched');
 $prompt->yes=true;
 expectInstall($run()===0&&!InstallMemory::$lock,'empty database setup and release lock');
-foreach(['users','subscriptions','vendor_meta','discovery_sources','delivery_jobs','monitor_runs'] as $table){
+foreach(['users','subscriptions','vendor_meta','discovery_sources','delivery_jobs','monitor_runs','guest_controls','guest_challenges','guest_subscriptions','guest_delivery_jobs'] as $table){
     expectInstall(isset(InstallMemory::$tables[$table]),$table);
 }
+expectInstall(InstallMemory::$guests['enabled']===0&&InstallMemory::$guests['id']===1,'guest subscriptions disabled by default');
+expectInstall(explode(',',InstallMemory::$guests['channels'])===App\GuestRules::CHANNELS,'known guest channels only');
 expectInstall(InstallMemory::$admin['role']==='admin'&&password_verify($prompt->password,InstallMemory::$admin['password']),'owner chosen password');
 expectInstall($run()===2,'refuse reinstallation');
 echo "installation OK / $assertions assertions / ".count(InstallMemory::$tables)." schema statements / in-memory only\n";

@@ -7,7 +7,9 @@
     "operations.sql",
     "delivery.sql",
     "discovery.sql",
-    "runs.sql"
+    "runs.sql",
+    "guests.sql",
+    "guest-delivery.sql"
   ],
-  "notes": "多商家库存监控、分级调度、运行看板与请求诊断"
+  "notes": "多商家库存监控、分级调度、运行看板、免注册游客订阅与独立渠道管理"
 }

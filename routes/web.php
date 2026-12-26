@@ -16,6 +16,12 @@ Route::get('/{kind}/{id}',[Portal::class,'jump'])->whereIn('kind',['buy','ceping
 Route::get('/login',[Portal::class,'loginView'])->name('login');
 Route::post('/login',[Portal::class,'login'])->middleware('throttle:12,1');
 Route::post('/logout',[Portal::class,'logout']);
+Route::post('/api/guest/start',[App\GuestSubscriptions::class,'start'])->middleware('throttle:60,1');
+Route::post('/api/guest/confirm',[App\GuestSubscriptions::class,'confirm'])->middleware('throttle:90,1');
+Route::get('/guest/unsubscribe',[App\GuestSubscriptions::class,'cancelPage']);
+Route::post('/api/guest/cancel',[App\GuestSubscriptions::class,'cancel'])->middleware('throttle:60,1');
+Route::get('/api/guest-admin',[App\GuestAdmin::class,'index'])->middleware('throttle:120,1');
+Route::post('/api/guest-admin',[App\GuestAdmin::class,'save'])->middleware('throttle:100,1');
 Route::get('/admin',[Portal::class,'desk']);
 Route::get('/user',[Portal::class,'desk']);
 Route::get('/api/desk',[Portal::class,'data']);

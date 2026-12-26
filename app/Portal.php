@@ -24,7 +24,7 @@ final class Portal {
     }
     public static function vendors(bool $all):array{
         $q=DB::table('vendors')->orderByDesc('sort')->orderBy('id');
-        if(!$all)$q->where(['visible'=>1,'enabled'=>1])->select(['id','name','slug','visible','enabled','monitor','interval_sec','website','coupon','description','sort']);
+        if(!$all)$q->where(['visible'=>1,'enabled'=>1])->select(['id','name','slug','visible','enabled','monitor','interval_sec','notify','website','coupon','description','sort']);
         return $q->get()->map(fn($v)=>(array)$v)->keyBy('id')->all();
     }
     public static function products(bool $all,array $vendors,array $settings):array{
@@ -33,6 +33,7 @@ final class Portal {
         $sub=$clicks=[];
         if($all||$settings['tier_enabled']){
           $sub=DB::table('subscriptions')->groupBy('product_id')->pluck(DB::raw('count(*) as n'),'product_id');
+          if(class_exists(GuestSubscriptions::class))foreach(GuestSubscriptions::counts() as $pid=>$n)$sub[$pid]=(int)($sub[$pid]??0)+$n;
         }
         if($all){
           $clicks=DB::table('clicks')->pluck('hits','product_id');
@@ -53,6 +54,7 @@ final class Portal {
             else{
                $p->buy=$p->buy?'/go/'.$p->id:'';$p->ceping=$p->ceping?'/ceping/'.$p->id:'';
                $p->allow_sub=(int)($p->allow_sub&&$settings['allow_sub']);
+               $p->guest_sub=(int)($p->allow_sub&&(GuestSubscriptions::lab()||($p->notify&&$v['notify'])));
                unset($p->rule_json,$p->vurl,$p->reason,$p->next_at,$p->deleted_at);
             }
             return $p;
@@ -63,7 +65,12 @@ final class Portal {
         $vendor=$slug?(int)(collect($vendors)->firstWhere('slug',$slug)['id'] ?? 0):0;
         if($slug&&!$vendor)abort(404);
         $role=self::account($request)?->role??'guest';
-        return response()->view('home',compact('settings','vendors','vendor','role'));
+        $guest=GuestSubscriptions::effective();
+        $guest['enabled']=$guest['enabled']&&GuestSubscriptions::workerReady();
+        $guest['live']=!GuestSubscriptions::lab()&&$guest['enabled'];
+        $guest['enabled']=$role==='guest'&&$guest['enabled']&&!empty($settings['allow_sub']);
+        $guest['preview']=GuestSubscriptions::lab();$guest['csrf']=$guest['enabled']?csrf_token():'';
+        return response()->view('home',compact('settings','vendors','vendor','role','guest'));
     }
     public function catalog(){
         $rows=self::products(false,self::vendors(false),self::settings());

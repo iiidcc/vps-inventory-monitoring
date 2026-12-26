@@ -30,6 +30,9 @@ final class InventoryPlan
         $vendors=[];
         foreach(DB::table('vendors')->get(['*']) as $v)$vendors[$v->id]=$v;
         $subscribed=$cfg['tier_enabled']?array_fill_keys(DB::table('subscriptions')->distinct()->pluck('product_id')->all(),true):[];
+        if($cfg['tier_enabled'] && class_exists(GuestSubscriptions::class)){
+            foreach(GuestSubscriptions::counts() as $id=>$count)if($count>0)$subscribed[$id]=true;
+        }
         $now=time();
         $jobs=$screen=$direct=$screened=$last=[];
         $stats+=['catalog_requests'=>0,'catalog_failed'=>0,'catalog_ms'=>0,'screened'=>0,'cart_products'=>0,

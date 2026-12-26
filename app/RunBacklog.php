@@ -21,6 +21,11 @@ final class RunBacklog
         $subscribed = !empty($cfg['tier_enabled'])
             ? array_fill_keys(DB::table('subscriptions')->distinct()->pluck('product_id')->all(), true)
             : [];
+        if (!empty($cfg['tier_enabled']) && class_exists(GuestSubscriptions::class)) {
+            foreach (GuestSubscriptions::counts() as $id => $count) {
+                if ($count > 0) $subscribed[$id] = true;
+            }
+        }
         $query = DB::table('products as p')->join('vendors as v', 'p.vendor_id', '=', 'v.id')
             ->whereNull('p.deleted_at')->where('p.enabled', 1)->where('p.monitor', 1)
             ->where('v.enabled', 1)->where('v.monitor', 1)

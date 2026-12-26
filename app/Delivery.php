@@ -47,6 +47,58 @@ final class Delivery
         return $keys;
     }
 
+    /** Read-only capability check for both the web form and CLI. It never opens a transport. */
+    public static function guestChannels(): array
+    {
+        if (config('app.alerts_enabled', false) !== true || config('app.env') !== 'production'
+            || config('app.preview', true) !== false || !GuestSubscriptions::supported()
+            || !preg_match('~^https://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?/?$~D', (string) config('app.url'))) {
+            return [];
+        }
+        try {
+            $enabled = self::channels();
+            if (!array_intersect($enabled, array_keys(self::PERSONAL))) {
+                return [];
+            }
+            // Synthetic addresses are used solely to validate site-side prerequisites.
+            $checks = DeliveryTransport::inspect(self::secretConfig(), [
+                'email' => 'format@example.invalid', 'telegram' => '123456',
+                'serverchan' => 'SCT' . str_repeat('X', 16), 'bark' => str_repeat('X', 16),
+                'pushplus' => str_repeat('X', 32),
+            ]);
+            $names = [];
+            foreach (self::PERSONAL as $code => $name) {
+                if (in_array($code, $enabled, true) && !empty($checks[$code]['configured'])
+                    && ($code === 'email' || function_exists('curl_init'))) {
+                    $names[] = $name;
+                }
+            }
+            return $names;
+        } catch (Throwable) {
+            return [];
+        }
+    }
+
+    /** Only claimed verification challenges may call this. Never accept an arbitrary message. */
+    public static function guestSend(
+        string $channel, #[\SensitiveParameter] string $target, #[\SensitiveParameter] string $body, int $id
+    ): array {
+        if (!Alerts::readySince() || !GuestDelivery::production() || $id <= 0
+            || !preg_match('/^[0-9]{6}$/D', $body)) {
+            return ['cancelled', '当前不可发送验证码'];
+        }
+        $code = array_search($channel, self::PERSONAL, true);
+        if ($code === false || !in_array($channel, GuestDelivery::activeChannels(), true)) {
+            return ['cancelled', '此接收渠道未开放'];
+        }
+        try {
+            $target = GuestRules::canonical($channel, $target);
+            return DeliveryTransport::verification($id, $code, $target, self::secretConfig(), $body);
+        } catch (Throwable) {
+            return ['failed', '接收渠道或配置异常'];
+        }
+    }
+
     private static function profile(object $row): ?array
     {
         try {
@@ -121,6 +173,9 @@ final class Delivery
                 }
             }
         }
+        if (class_exists(GuestDelivery::class) && GuestDelivery::production()) {
+            GuestDelivery::enqueue($kind, $event, $product, $price, $now);
+        }
     }
 
     /** The retry classification is conservative: never retry ambiguous receipt. */
@@ -134,7 +189,7 @@ final class Delivery
     }
 
     /** Recheck current eligibility and the exact event immediately before dispatch. */
-    private static function deliver(object $job, int $baseline): array
+    private static function deliver(object $job, int $baseline, bool $guest): array
     {
         if (strtotime($job->created_at) < max($baseline, time() - self::LIFETIME)) {
             return ['expired', '消息超过有效期，未补发'];
@@ -156,7 +211,7 @@ final class Delivery
         $price = null;
         if ($job->kind === 'price') {
             $price = DB::table('price_observations')->where('product_id', $product->id)->find($job->event_id);
-            if (!$price || !$job->user_id || $price->currency !== strtoupper($product->currency)
+            if (!$price || (!$guest && !$job->user_id) || $price->currency !== strtoupper($product->currency)
                 || (int) DB::table('price_observations')->where('product_id', $product->id)
                     ->where('period', $price->period)->max('id') !== (int) $job->event_id) {
                 return ['cancelled', '价格事件已失效'];
@@ -176,7 +231,14 @@ final class Delivery
             return ['cancelled', '事件类型无效'];
         }
         $target = '';
-        if ($job->user_id) {
+        $unsubscribe = null;
+        if ($guest) {
+            $recipient = GuestDelivery::resolve($job, $product, $price);
+            if (!$recipient) {
+                return ['cancelled', '游客订阅、渠道或接收条件已变更'];
+            }
+            [$target, $unsubscribe] = $recipient;
+        } elseif ($job->user_id) {
             $sub = self::subscribers($product->id)->where('u.id', $job->user_id)->first();
             $profile = $sub ? self::profile($sub) : null;
             if (!$profile || !in_array($job->channel, self::recipientChannels($allowed, $sub, $profile, $price), true)) {
@@ -188,7 +250,7 @@ final class Delivery
         }
         $body = Alerts::render(is_string($template) ? $template : '', $product, $vendor,
             (string) config('app.url'), $job->created_at);
-        return DeliveryTransport::send($job, $target, self::secretConfig(), $body);
+        return DeliveryTransport::send($job, $target, self::secretConfig(), $body, $unsubscribe);
     }
 
     /** Serialized by an atomic per-job claim; safe with overlapping CLI workers. */
@@ -200,19 +262,33 @@ final class Delivery
             return $stats + ['disabled' => true];
         }
         $now = date('Y-m-d H:i:s');
-        // A process killed after dispatch may already have sent it. Do not replay.
-        $stats['uncertain'] = DB::table('delivery_jobs')->where('status', 'sending')
-            ->where('updated_at', '<', date('Y-m-d H:i:s', time() - 180))
-            ->update(['status' => 'uncertain', 'reason' => '投递中断，禁止自动重发', 'updated_at' => $now]);
-        $jobs = DB::table('delivery_jobs')->whereIn('status', ['pending', 'retry'])
-            ->where('next_at', '<=', $now)->where('attempts', '<', self::ATTEMPTS)
-            ->orderBy('next_at')->orderBy('id')->limit(min(100, max(1, $limit)))->get();
-        foreach ($jobs as $job) {
+        $limit = min(100, max(1, $limit));
+        $tables = ['delivery_jobs'];
+        if (class_exists(GuestDelivery::class) && GuestDelivery::production()) {
+            $tables[] = 'guest_delivery_jobs';
+        }
+        $jobs = [];
+        foreach ($tables as $table) {
+            // A process killed after dispatch may already have sent it. Do not replay.
+            $stats['uncertain'] += DB::table($table)->where('status', 'sending')
+                ->where('updated_at', '<', date('Y-m-d H:i:s', time() - 180))
+                ->update(['status' => 'uncertain', 'reason' => '投递中断，禁止自动重发', 'updated_at' => $now]);
+            $due = DB::table($table)->whereIn('status', ['pending', 'retry'])
+                ->where('next_at', '<=', $now)->where('attempts', '<', self::ATTEMPTS)
+                ->orderBy('next_at')->orderBy('id')->limit($limit)->get();
+            foreach ($due as $job) {
+                $jobs[] = [$job->next_at, $job->id, $table, $job];
+            }
+        }
+        // Keep the original bound across both queues, prioritising the earliest due time.
+        usort($jobs, static fn ($a, $b) => ($a[0] <=> $b[0]) ?: ($a[1] <=> $b[1]));
+        foreach (array_slice($jobs, 0, $limit) as [, , $table, $job]) {
+            $guest = $table === 'guest_delivery_jobs';
             if (!Alerts::enabled()) {
                 break;
             }
             $attempt = (int) $job->attempts + 1;
-            $claim = DB::table('delivery_jobs')->where('id', $job->id)->where('status', $job->status)
+            $claim = DB::table($table)->where('id', $job->id)->where('status', $job->status)
                 ->where('attempts', $job->attempts)->update([
                     'status' => 'sending', 'attempts' => $attempt, 'updated_at' => date('Y-m-d H:i:s'),
                     'reason' => '正在处理', 'next_at' => null,
@@ -221,7 +297,7 @@ final class Delivery
                 continue;
             }
             try {
-                [$raw, $reason] = self::deliver($job, $baseline);
+                [$raw, $reason] = self::deliver($job, $baseline, $guest);
             } catch (Throwable) {
                 [$raw, $reason] = ['uncertain', '处理异常，未自动重发'];
             }
@@ -231,7 +307,7 @@ final class Delivery
             }
             $finished = date('Y-m-d H:i:s');
             $update = ['status' => $status, 'reason' => $reason, 'updated_at' => $finished];
-            $written = DB::table('delivery_jobs')->where('id', $job->id)->where('status', 'sending')
+            $written = DB::table($table)->where('id', $job->id)->where('status', 'sending')
                 ->where('attempts', $attempt)->update($update + [
                     'next_at' => $delay ? date('Y-m-d H:i:s', time() + $delay) : null,
                 ]);
@@ -239,7 +315,7 @@ final class Delivery
                 continue;
             }
             $stats[$status]++;
-            if ($job->kind === 'restock' && $status !== 'retry') {
+            if (!$guest && $job->kind === 'restock' && $status !== 'retry') {
                 DB::table('alert_log')->insertOrIgnore($update + [
                     'event_id' => $job->event_id, 'user_id' => $job->user_id, 'channel' => $job->channel,
                     'created_at' => $job->created_at,

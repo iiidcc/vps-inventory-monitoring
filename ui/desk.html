@@ -37,10 +37,12 @@
         <div>
           <h1>{{page==='overview'&&admin?'库存总览':meta.title}}</h1>
           <div class="caption" v-if="onRuns">{{runData?'更新于 '+date(runData.now):'监控任务运行统计'}}<template v-if="runData&&!runError"> · {{runLive?'检测中，每 5 秒刷新':'每 30 秒刷新'}}</template></div>
+          <div v-else-if="onGuests" class="caption">{{guest.at?'更新于 '+guest.at:'站长专属'}}<template v-if="guest.data"> · {{guestActive?'已开启':guest.data.enabled?'已开启，暂未生效':'已关闭'}}{{guestChanged?' · 未保存':''}}</template></div>
           <div class="caption" v-else-if="ready">读取于 {{last}} <span v-if="admin&&page==='overview'"> · {{db.vendors.length}} 家商户</span><span v-if="page==='products'"> · {{rows.length}} 个结果</span></div>
         </div>
         <div class="tools">
           <button v-if="onRuns" class="button reset" @click="fetchRuns" :disabled="runLoading"><v-icon name="Refresh" :class="{spin:runLoading}"/>{{runLoading?'更新中':'刷新'}}</button>
+          <button v-else-if="onGuests" class="button reset" :disabled="guestPending" @click="fetchGuests()"><v-icon name="Refresh" :class="{spin:guest.loading}"/>{{guest.loading?'更新中':'刷新'}}</button>
           <button v-else class="button reset" @click="reload(true)" :disabled="busy||loading"><v-icon name="Refresh" :class="{spin:loading}"/>{{loading?'更新中':'刷新'}}</button>
           <template v-if="ready&&admin">
             <button v-if="can('catalog')&&['products','overview'].includes(page)" class="button primary" @click="open('product')"><v-icon name="Plus"/>新增套餐</button>
@@ -94,6 +96,100 @@
             </div>
           </section>
         </template>
+        <section class="guestBoard" v-else-if="onGuests" aria-label="游客订阅管理">
+          <div class="runAlert" role="alert" v-if="guest.error">
+            <span>{{guest.error}}</span><button class="button" :disabled="guestPending" @click="fetchGuests()">重试</button>
+          </div>
+          <div class="empty panel" v-if="!guest.data&&!guest.error">正在读取游客订阅…</div>
+          <template v-if="guest.data">
+            <section class="panel guestSettings" aria-label="免注册订阅设置">
+              <div class="guestTop">
+                <div>
+                  <h2>免注册订阅 <el-switch v-model="guest.draft.enabled" :disabled="guestPending||!!guest.error" aria-label="允许游客订阅"/></h2>
+                  <small>只控制游客订阅，不会开启用户注册。关闭后保留已有订阅和退订入口。</small>
+                </div>
+                <div class="actions">
+                  <button v-if="guestChanged" class="text" :disabled="guestPending" @click="guestResetDraft">撤销更改</button>
+                  <button class="button primary" :disabled="guestPending||!!guest.error||!guestChanged||(guest.draft.enabled&&!!guestBlock)" @click="changeGuests('settings')">保存设置</button>
+                </div>
+              </div>
+              <div class="guestChannels" role="group" aria-label="游客订阅渠道">
+                <div v-for="(label,k) in guestChannels" :key="k">
+                  <span>{{label}}<small v-if="!guest.data.preview" class="guestAvailability" :class="{ready:guestReadyChannels.includes(k)}">{{guestReadyChannels.includes(k)?'可用':'不可用'}}</small></span>
+                  <el-switch :aria-label="'允许'+label+'订阅'" :model-value="guest.draft.channels.includes(k)" :disabled="guestPending||!!guest.error" @change="guestChoose(k,$event)"/>
+                </div>
+              </div>
+              <small role="status" class="guestHint" v-if="guestBlock">{{guestBlock}}</small>
+              <div class="guestNotice" v-if="preview||guest.data.preview"><v-icon name="MuteNotification"/>
+                <span>测试站不发送通知，也不会验证收件人身份。这里的游客订阅仅供演示，不会转入正式站。</span>
+              </div>
+              <div class="guestNotice" v-else><v-icon name="InfoFilled"/>
+                <span>只有已开启且可用的渠道会出现在首页。若渠道不可用，请检查通知中心的渠道开关和所需凭据。此处不会更改全局投递设置。</span>
+              </div>
+            </section>
+            <section class="panel guestList" :aria-busy="guestPending" aria-label="订阅记录">
+              <div class="panelHead">
+                <h2>订阅记录</h2>
+                <div class="guestTabs" role="group" aria-label="按状态筛选">
+                  <button v-for="(label,k) in {all:'全部',...guestStatuses}" :key="k" :disabled="guestPending||!!guest.error"
+                    :aria-pressed="(guest.query.status||'all')===k" @click="guestFilter({status:k==='all'?'':k})">{{label}} <span>{{guest.data.counts[k]}}</span></button>
+                </div>
+              </div>
+              <form class="filters" @submit.prevent="guestFilter()">
+                <label class="search"><v-icon name="Search"/><input v-model="guest.input" :disabled="guestPending" type="search" maxlength="60" aria-label="搜索游客订阅" placeholder="套餐名称、PID 或订阅编号"></label>
+                <select :value="guest.query.channel" aria-label="按渠道筛选" :disabled="guestPending" @change="guestFilter({channel:$event.target.value})">
+                  <option value="">全部渠道</option><option v-for="(label,k) in guestChannels" :key="k" :value="k">{{label}}</option>
+                </select>
+                <button class="button" :disabled="guestPending" type="submit">查询</button>
+                <button class="text" :disabled="guestPending" type="button" @click="guest.input='';guestFilter({status:'',channel:''})">重置</button>
+              </form>
+              <div class="selectBar" :class="{hasSelection:guestPicked.length}">
+                <div class="selectOptions">
+                  <label><input type="checkbox" aria-label="全选本页" :checked="!!guestRows.length&&guestPicked.length===guestRows.length"
+                    :indeterminate="guestPicked.length>0&&guestPicked.length<guestRows.length" :disabled="!guestRows.length||guestPending||!!guest.error"
+                    @change="guest.selected=$event.target.checked?guestRows.map(r=>r.id):[]">全选本页</label>
+                  <span role="status">已选 <b>{{guestPicked.length}}</b> 条</span>
+                </div>
+                <div class="selectionActions">
+                  <button class="button" :disabled="!guestCanPause.length||guestPending||!!guest.error" @click="changeGuests('pause',guestCanPause)">暂停{{guestCanPause.length?' '+guestCanPause.length:''}}</button>
+                  <button class="button" :disabled="!guestCanResume.length||guestPending||!!guest.error" @click="changeGuests('resume',guestCanResume)">恢复{{guestCanResume.length?' '+guestCanResume.length:''}}</button>
+                  <button class="button danger" :disabled="!guestPicked.length||guestPending||!!guest.error" @click="changeGuests('delete',guestPicked)"><v-icon name="Delete"/>删除</button>
+                </div>
+              </div>
+              <div class="empty" v-if="guest.error">无法加载列表，请重试。</div>
+              <div class="empty" role="status" v-else-if="guest.loading">正在读取订阅记录…</div>
+              <div class="empty" v-else-if="!guestRows.length">{{guest.query.status||guest.query.q||guest.query.channel?'没有符合筛选条件的记录。':'还没有游客订阅。'}}</div>
+              <div class="scroll" v-else>
+                <table class="guestTable" aria-label="游客订阅列表">
+                  <thead><tr><th>编号</th><th>套餐</th><th>渠道 / 脱敏接收信息</th><th>订阅条件</th><th>状态</th><th>更新时间</th><th>操作</th></tr></thead>
+                  <tbody>
+                    <tr v-for="r in guestRows" :key="r.id" :class="{chosenRow:guest.selected.includes(r.id)}">
+                      <td><label class="guestId"><input type="checkbox" :disabled="guestPending" :aria-label="'选择订阅 '+r.id" v-model="guest.selected" :value="r.id">#{{r.id}}</label></td>
+                      <td class="wrap"><b>{{txt(r.product)||'套餐 #'+r.product_id}}</b><small>PID {{r.pid||'—'}}</small></td>
+                      <td>{{guestChannels[r.channel]||'—'}}<small>{{r.status==='cancelled'?'已清除':(r.mask||'—')}}</small></td>
+                      <td><span v-if="r.restock">补货提醒</span><span v-if="r.price_drop">{{guestPrice(r)}}</span></td>
+                      <td><span class="pill" :class="{active:'yes',paused:'warn',cancelled:'no'}[r.status]"><i></i>{{guestStatuses[r.status]||'未知'}}</span></td>
+                      <td :title="'创建于 '+date(r.created_at)">{{date(r.updated_at||r.created_at).slice(0,10)}}<small>{{date(r.updated_at||r.created_at).slice(11)}}</small></td>
+                      <td><div class="actions">
+                        <button v-if="r.status==='active'" class="text" :disabled="guestPending" @click="changeGuests('pause',[r])">暂停</button>
+                        <button v-else-if="r.status==='paused'" class="text" :disabled="guestPending" @click="changeGuests('resume',[r])">恢复</button>
+                        <button class="text danger" :disabled="guestPending" @click="changeGuests('delete',[r])">删除</button>
+                      </div></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="pager" v-if="!guest.error">
+                <span>共 {{guest.data.total}} 条</span><div class="grow"></div>
+                <div class="pageButtons">
+                  <button class="button" :disabled="guestPending||guest.data.page<=1" @click="fetchGuests({page:guest.data.page-1})">上一页</button>
+                  <span>{{guest.data.page}} / {{guestPages}}</span>
+                  <button class="button" :disabled="guestPending||guest.data.page>=guestPages" @click="fetchGuests({page:guest.data.page+1})">下一页</button>
+                </div>
+              </div>
+            </section>
+          </template>
+        </section>
         <section class="runBoard" v-else-if="onRuns" ref="runTop" aria-label="库存监控运行看板">
           <div role="alert" class="runAlert" v-if="runError"><span>{{runError}} {{runData?'以下为上次读取的数据。':''}}</span><button class="button" :disabled="runLoading" @click="fetchRuns">重试</button></div>
           <div class="empty panel" v-if="!runData&&!runError">正在读取监控记录…</div>

@@ -1,6 +1,20 @@
 <?php
-// Match the existing homepage. The old template's hidden account forms are
-// intentionally removed: the separate user centre owns subscription actions.
+// Render neither the form nor its CSRF token when guest subscriptions are unavailable.
+$guestNames = ['email'=>'邮箱','telegram'=>'Telegram','bark'=>'Bark','serverchan'=>'Server酱','pushplus'=>'PushPlus'];
+$guestChannels = array_intersect_key($guestNames, array_flip($guest['channels'] ?? []));
+$guestPreview = ($guest['preview'] ?? null) === true;
+$guestLive = ($guest['live'] ?? null) === true;
+$guestOn = $role === 'guest' && !empty($guest['enabled']) && $guestPreview !== $guestLive
+    && !empty($guest['csrf']) && $guestChannels;
+if ($guestOn && $guestPreview) {
+    $samples = [
+        'email'=>['guest-@n@example.com','仅使用示例邮箱，不会实际发信。'],
+        'telegram'=>['99999999@n','填写 5 至 16 位数字（首位非 0），不是用户名或机器人令牌。'],
+        'bark'=>['demo_bark_@n','仅填写设备 Key，不要粘贴完整推送地址。'],
+        'serverchan'=>['SCTdemo_@n','以 SCT 开头，请勿使用真实密钥。'],
+        'pushplus'=>['DEMODEMODEMODEMODEMODEMO@n','填写 32 位英文字母或数字，请勿使用真实令牌。']
+    ];
+}
 $defaults = require __DIR__.'/../defaults.php';
 $s = array_replace($defaults, (array) $settings);
 $e = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
@@ -63,8 +77,8 @@ $banner = strtr($banner, ['{vendor}' => $brand, '{coupon}' => $coupon, '{discoun
     <meta name="keywords" content="<?= $e($s['seo_keywords']) ?>">
     <meta name="description" content="<?= $e($s['seo_description']) ?>">
     <?php if ($icon = $image($s['favicon_path'])): ?><link rel="icon" href="<?= $e($icon) ?>"><?php endif ?>
-    <link rel="stylesheet" href="/home.css?v=b9de303a3be7">
-    <script src="/home.js?v=1f328891970d" defer></script>
+    <link rel="stylesheet" href="/home.css?v=ea2104d75c23">
+    <script src="/home.js?v=a21b73f3e0af" defer></script>
 </head>
 <body>
 <header>
@@ -73,7 +87,7 @@ $banner = strtr($banner, ['{vendor}' => $brand, '{coupon}' => $coupon, '{discoun
     <?php endif ?>
     <h1><?php if ($logo = $image($s['logo_path'])): ?><img class="siteLogo" src="<?= $e($logo) ?>" alt=""><?php endif ?><?= $e($title) ?></h1>
     <?php if ($s['show_links'] && ($legacy || !$single)): ?>
-    <p><strong><a href="<?= $link($s['recommend_url']) ?>" target="_blank" rel="noopener"><?= $e($brand) ?>便宜套餐推荐</a> - <a href="<?= $link($s['tutorial_url']) ?>" target="_blank" rel="noopener"><?= $e($brand) ?>新手购买教程</a> - 补货通知微信群：<a href="<?= $link($s['group_url']) ?>" target="_blank" rel="external nofollow noopener"><?= $e($s['group_label']) ?></a></strong></p>
+    <p><strong><a href="<?= $link($s['recommend_url']) ?>" target="_blank" rel="noopener"><?= $e($brand) ?>便宜套餐推荐</a> - <a href="<?= $link($s['tutorial_url']) ?>" target="_blank" rel="noopener"><?= $e($brand) ?>新手购买教程</a> - 补货通知微信群：<a href="<?= $link($s['group_url']) ?>" target="_blank" rel="external nofollow noopener" title="给机器人发搬瓦工自动拉群"><?= $e($s['group_label']) ?></a></strong></p>
     <?php endif ?>
     <?php if ($active && $s['show_coupon'] && $coupon !== ''): ?>
     <p><strong><span class="mid red"><?= $e($brand) ?> <?= $e($s['coupon_year']) ?> 最新优惠码：</span><button type="button" id="coupon" class="btn warning" value="<?= $e($coupon) ?>" title="点击复制优惠码"><?= $e($coupon) ?>(点击复制)</button><span class="mid"><?php if ($discount !== ''): ?>（优惠 <?= $e($discount) ?>）<?php endif ?><?php if ($offerLink): ?>🎁<a href="/go/coupon" target="_blank" rel="noopener noreferrer">立即使用优惠码 &gt;&gt;</a><?php endif ?></span></strong></p>
@@ -107,10 +121,82 @@ $banner = strtr($banner, ['{vendor}' => $brand, '{coupon}' => $coupon, '{discoun
         </table>
     </div>
     <footer>
-        <?php if ($legacy && $s['footer_link_1'] && $s['footer_link_2'] && $s['footer_link_3']): ?>Power By <a href="<?= $link($s['footer_link_1']) ?>" target="_blank" rel="noopener">搬瓦工</a> / <a href="<?= $link($s['footer_link_2']) ?>" target="_blank" rel="noopener">搬瓦工中文网</a> / <a href="<?= $link($s['footer_link_3']) ?>" target="_blank" rel="noopener">搬瓦工官网中文版</a><?php endif ?>
+        <?php if ($legacy): ?>Power By <a href="<?= $link($s['footer_link_1']) ?>" target="_blank" rel="noopener">搬瓦工</a> / <a href="<?= $link($s['footer_link_2']) ?>" target="_blank" rel="noopener">搬瓦工中文网</a> / <a href="<?= $link($s['footer_link_3']) ?>" target="_blank" rel="noopener">搬瓦工官网中文版</a><?php endif ?>
         <?php if ($s['footer'] !== ''): ?><p>&copy; <?= $e($s['footer']) ?> <a href="/"><?= $e($title) ?></a><b>✔</b> 保留所有权利.</p><?php endif ?>
         <?php if (trim((string)$s['icp_number']) !== ''): ?><p><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer"><?= $e($s['icp_number']) ?></a></p><?php endif ?>
     </footer>
 </main>
+<?php if ($guestOn): ?>
+<dialog id="guestDialog" aria-labelledby="gTitle" aria-describedby="gPlan gNotice" data-csrf="<?= $e($guest['csrf']) ?>" data-mode="<?= $guestPreview?'preview':'live' ?>">
+    <div class="gHeading">
+        <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10a7 7 0 1 1 14 0c0 3 2 5 2 7H3c0-2 2-4 2-7ZM9 20a4 4 0 0 0 6 0"/></svg>
+        <h2 id="gTitle" tabindex="-1">免注册订阅</h2>
+        <button type="button" id="gClose" aria-label="关闭订阅窗口">×</button>
+    </div>
+    <div class="gContent">
+        <p id="gPlan"></p>
+        <p id="gNotice"><?= $guestPreview?'内网预览 · 仅使用模拟信息，不会发送通知，也不验证渠道归属。':'无需注册。只向你选择的渠道发送验证码和订阅提醒，确认后生效，可随时退订。' ?></p>
+        <form id="gForm" method="dialog" autocomplete="off">
+            <label for="gChannel">通知渠道</label>
+            <select id="gChannel">
+                <?php foreach ($guestChannels as $key=>$caption): ?>
+                <option value="<?= $e($key) ?>"<?php if ($guestPreview): ?> data-sample="<?= $e($samples[$key][0]) ?>" data-hint="<?= $e($samples[$key][1]) ?>"<?php endif ?>><?= $e($caption) ?></option>
+                <?php endforeach ?>
+            </select>
+            <div class="gInline">
+                <label id="gLabel" for="gTarget">接收地址</label>
+                <?php if ($guestPreview): ?><button type="button" class="gText" id="gSample">填入示例</button><?php endif ?>
+            </div>
+            <input id="gTarget" type="text" required spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="gHint">
+            <small id="gHint"></small>
+            <fieldset>
+                <legend>提醒条件 <small>可多选</small></legend>
+                <div class="gSplit">
+                    <label><input type="checkbox" id="gStock"> 补货提醒</label>
+                    <label><input type="checkbox" id="gPrice"> 降价提醒</label>
+                </div>
+            </fieldset>
+            <div id="gExtra" class="gSplit" hidden>
+                <label>计费周期<select id="gPeriod"><option value="yearly">年付</option><option value="monthly">月付</option></select></label>
+                <label><span id="gAmountLabel">价格上限</span><input type="text" id="gAmount" inputmode="decimal" maxlength="17" placeholder="留空即任意降价"></label>
+            </div>
+            <div class="gActions">
+                <a id="gLogin" href="/user">已有账号？登录订阅</a>
+                <button type="submit" id="gSend"><?= $guestPreview?'获取测试码':'发送验证码' ?></button>
+            </div>
+        </form>
+        <form id="gVerify" method="dialog" autocomplete="off" hidden>
+            <?php if ($guestPreview): ?>
+            <div class="gProof">
+                <div>测试码 <strong id="gSampleCode"></strong></div>
+                <button type="button" id="gFill" class="gText">填入测试码</button>
+            </div>
+            <label for="gCode">输入 6 位测试码</label>
+            <?php else: ?>
+            <div class="gProof" id="gSent" role="status"></div>
+            <label for="gCode">输入 6 位验证码</label>
+            <?php endif ?>
+            <input id="gCode" type="text" inputmode="numeric" maxlength="6" autocomplete="<?= $guestPreview?'off':'one-time-code' ?>" required pattern="[0-9]{6}" placeholder="6 位数字" aria-describedby="gExpiry">
+            <small id="gExpiry"></small>
+            <div class="gActions">
+                <button class="gText" type="button" id="gBack">返回修改</button>
+                <button type="submit" id="gSubmit">确认订阅</button>
+            </div>
+        </form>
+        <div id="gDone" hidden>
+            <p id="gResult"></p>
+            <label for="gLink">专属退订链接</label>
+            <input id="gLink" type="text" readonly>
+            <small id="gCopyHint" role="status">请妥善保存。持有此链接的人可以取消这条订阅。</small>
+            <?php if ($guestPreview): ?><details id="gPreviewDetails" hidden><summary>查看提醒示例</summary><p id="gPreviewText"></p></details><?php endif ?>
+            <div class="gActions">
+                <a id="gCancelSub" rel="noreferrer" href="/">前往退订</a>
+                <button type="button" id="gCopy">复制退订链接</button>
+            </div>
+        </div>
+        <div id="gError" role="alert"></div>
+    </div>
+</dialog>
+<?php endif ?>
 </body>
 </html>

@@ -394,7 +394,11 @@ final class Monitor
             }
             $duration = (int) round((microtime(true) - $start) * 1000);
             $cfg=$job->config??Portal::settings();
-            $sub=$job->subscribed??($cfg['tier_enabled'] && DB::table('subscriptions')->where('product_id',$id)->exists());
+            // A scheduled job already has the sweep's subscription snapshot, including guests.
+            $sub=$job->subscribed??($cfg['tier_enabled'] && (
+                DB::table('subscriptions')->where('product_id',$id)->exists()
+                || (class_exists(GuestSubscriptions::class) && (GuestSubscriptions::counts()[$id]??0)>0)
+            ));
             return DB::transaction(static function () use ($id, $product, $vendor, $result, $old, $duration, $batch, $cfg, $sub): array {
                 $fresh = DB::table('products')->where('id', $id)->lockForUpdate()->first();
                 $supplier = DB::table('vendors')->where('id', $vendor->id)->lockForUpdate()->first();

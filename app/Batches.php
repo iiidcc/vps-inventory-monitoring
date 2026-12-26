@@ -45,6 +45,8 @@ final class Batches{
             }else{
                 if(DB::table('subscriptions')->whereIn('product_id',$ids)->exists()||DB::table('favorites')->whereIn('product_id',$ids)->exists())
                     throw new Bad('所选套餐仍有用户订阅或收藏，请保留在回收站。整批未删除');
+                if(class_exists(GuestSubscriptions::class)&&GuestSubscriptions::protected($ids))
+                    throw new Bad('所选套餐仍有有效或已暂停的游客订阅，请先在游客订阅中处理。整批未删除');
                 DB::table('alert_log')->whereIn('event_id',DB::table('events')->whereIn('product_id',$ids)->select('id'))->delete();
                 foreach(['delivery_jobs','checks','events','price_observations','price_history','click_days','clicks'] as $table)
                     DB::table($table)->whereIn('product_id',$ids)->delete();

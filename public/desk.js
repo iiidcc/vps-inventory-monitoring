@@ -65,7 +65,7 @@ const numbers=new Set('go_seconds sort interval_sec timeout_sec retries'.split('
 const pages=admin?[
     ['工作台',['overview','总览','DataBoard'],['runs','监控运行看板','TrendCharts'],['checks','检测记录','Monitor'],['events','库存变化','TrendCharts'],['history','补货日历','Calendar'],['prices','价格历史','PriceTag']],
     ['资源管理',['products','套餐管理','Box'],['discovery','发现套餐','Search'],['vendors','商家管理','Shop'],['statistics','推广统计','DataAnalysis'],['trash','回收站','Delete']],
-    ['用户与内容',['users','用户管理','User'],['submissions','提交审核','DocumentChecked'],['settings','首页管理','House'],['channels','通知中心','Bell'],['alerts','投递记录','Message']],
+    ['用户与内容',['users','用户管理','User'],['guests','游客订阅','Message'],['submissions','提交审核','DocumentChecked'],['settings','首页管理','House'],['channels','通知中心','Bell'],['alerts','投递记录','Message']],
     ['系统',['system','系统设置','Setting'],['audit','操作日志','Clock'],['password','账号安全','Key']]
 ]:[
     ['个人中心',['overview','我的概览','DataBoard'],['products','浏览套餐','Box'],['prices','价格历史','PriceTag'],['subscriptions','我的订阅','Bell'],['favorites','我的收藏','Star'],['events','库存变化','TrendCharts'],['history','补货日历','Calendar'],['messages','消息中心','Message']],
@@ -98,8 +98,15 @@ function parseCsv(raw) {
 }
 const clone=x=>JSON.parse(JSON.stringify(x));
 const hash=()=>Object.hasOwn(pageMap,location.hash.slice(1))?location.hash.slice(1):'overview';
+const guestChannels={email:'电子邮件',telegram:'Telegram',bark:'Bark',serverchan:'Server酱',pushplus:'PushPlus'};
+const guestStatuses={active:'订阅中',paused:'已暂停',cancelled:'已退订'};
+const guestBlank=()=>({
+    data:null,at:'',draft:{enabled:false,channels:[]},input:'',query:{q:'',status:'',channel:'',page:1},
+    selected:[],loading:false,saving:false,error:'',abort:null
+});
 mount({
  data:()=>({
+    guest:guestBlank(),guestChannels,guestStatuses,
     admin,name,role,columnsMap,options,labels,hints,forms,flags,long,textArea,numbers,pages,pageMap,labelsForAction,tierGroups,
     runData:null,runLoading:false,runAbort:null,runTimer:null,runPick:null,runMetric:'elapsed_ms',runError:'',
     findShop:'',findStatus:'all',findSelection:[],isCopy:false,autoNote:'',autoValues:{},
@@ -108,6 +115,43 @@ mount({
     db:blank(),page:hash(),drawer:false,mobile:false,dark:false,loading:false,ready:false,busy:false,error:'',err:'',q:'',vendor:'',state:'',selected:[],kind:'',draft:{},chosen:[],imports:[],inline:{},dirty:false,last:'',sample:null
  }),
  computed:{
+    onGuests(){return this.page==='guests'&&this.canVisit('guests')},
+    guestChanged(){
+        const {data,draft}=this.guest;
+        return !!data&&(draft.enabled!==data.enabled||Object.keys(guestChannels).some(k=>draft.channels.includes(k)!==data.channels.includes(k)));
+    },
+    guestReadyChannels(){
+        const d=this.guest.data;
+        if(!d||d.site_enabled===false)return [];
+        if(d.preview)return Object.keys(guestChannels);
+        return d.alerts_enabled&&Array.isArray(d.available)?d.available:[];
+    },
+    guestActive(){
+        const d=this.guest.data;
+        return !!d?.enabled&&d.channels.some(k=>this.guestReadyChannels.includes(k));
+    },
+    guestBlock(){
+        const {data,draft}=this.guest;
+        if(!data)return '';
+        if(data.site_enabled===false)return '全站订阅已关闭。请先在「系统设置」中开启「允许订阅」。';
+        if(!data.preview&&!data.alerts_enabled)return '全局投递已关闭。开启投递前，首页不会显示游客订阅入口。';
+        if(!data.preview&&data.monitor_enabled===false)return '监控已暂停，恢复监控后才能接受新订阅。';
+        if(!data.preview&&data.worker_ready===false)return '未检测到近五分钟内可用的投递任务，请检查静默校准和 stock:deliver。';
+        if(!this.guestReadyChannels.length)return '暂无可用渠道。请检查「通知中心」的渠道配置和投递服务。';
+        if(!draft.enabled)return '';
+        if(!draft.channels.length)return '启用免注册订阅至少需要一个渠道。';
+        if(!draft.channels.some(k=>this.guestReadyChannels.includes(k)))return '请至少开启一个标为「可用」的渠道。';
+        return '';
+    },
+    guestRows(){return this.guest.data?.items||[]},
+    guestPages(){return Math.max(1,Math.ceil((this.guest.data?.total||0)/(this.guest.data?.per_page||20)))},
+    guestPicked(){
+        const ids=new Set(this.guest.selected);
+        return this.guestRows.filter(r=>ids.has(r.id));
+    },
+    guestCanPause(){return this.guestPicked.filter(r=>r.status==='active')},
+    guestCanResume(){return this.guestPicked.filter(r=>r.status==='paused')},
+    guestPending(){return this.guest.loading||this.guest.saving},
     onRuns(){return this.ready&&admin&&this.page==='runs'&&this.canVisit('runs')},
     runRows(){return this.runData?.runs||[]},
     runCurrent(){return this.runRows.find(r=>r.id===this.runPick)||this.runRows[0]||null},
@@ -319,12 +363,17 @@ mount({
     metrics(){let h=this.db.health;return [['PHP',h.php],['数据库',h.db],['最近检测',h.last],['检测记录',h.checks],['库存事件',h.events],['通知投递',this.delivery?'已启用':'投递关闭']]}
  },
  watch:{
+    onGuests(show){
+        if(show)this.fetchGuests();
+        else{this.guest.abort?.abort();this.guest=guestBlank()}
+    },
+    guestChanged(changed){if(this.onGuests)this.dirty=changed},
     onRuns(show){
         if(show)this.fetchRuns();
         else{this.runStop();this.runPick=null;this.runData=null;this.runError=''}
     },
     findShop(){this.resetSelection();this.q='';this.findStatus='all';this.err=''},findStatus:'resetSelection',q:'resetSelection',state:'resetSelection',vendor:'resetSelection'},
- beforeUnmount(){this.runStop();document.removeEventListener('visibilitychange',this.runVisibility)},
+ beforeUnmount(){this.guest.abort?.abort();this.runStop();document.removeEventListener('visibilitychange',this.runVisibility)},
  mounted(){
     document.addEventListener('visibilitychange',this.runVisibility);
     try{this.dark=localStorage.getItem('deskTheme')==='night'}catch{}
@@ -335,6 +384,82 @@ mount({
  },
  methods:{
     txt,
+    guestResetDraft(){
+        const g=this.guest;
+        if(!g.data)return;
+        g.draft={enabled:g.data.enabled,channels:g.data.channels.slice()};
+    },
+    guestPrice(r){
+        const cycle=r.period==='monthly'?'月付':'年付';
+        if(r.threshold==null||r.threshold==='')return cycle+'降价';
+        return cycle+' ≤ '+r.threshold+' '+(r.currency||'');
+    },
+    guestChoose(channel,state){
+        const d=this.guest.draft;
+        d.channels=Object.keys(guestChannels).filter(k=>k===channel?state:d.channels.includes(k));
+    },
+    async fetchGuests(params={}){
+        if(!this.onGuests||this.guestPending)return;
+        const g=this.guest;
+        g.query={...g.query,...params};g.selected=[];g.error='';g.loading=true;
+        const control=new AbortController();g.abort=control;
+        const timer=setTimeout(()=>control.abort(),18000);
+        try{
+            const fetchPage=()=>this.request('/api/guest-admin?'+new URLSearchParams(g.query),null,control.signal);
+            let d=await fetchPage();
+            if(g!==this.guest||!this.onGuests)return;
+            // Deleting the last row on a page may put the cursor past the last page.
+            if(d.page>1&&!d.items?.length&&d.per_page>0&&d.page>Math.ceil(d.total/d.per_page)){
+                g.query.page=Math.max(1,Math.ceil(d.total/d.per_page));d=await fetchPage();
+                if(g!==this.guest||!this.onGuests)return;
+            }
+            if(!Array.isArray(d.items)||!Array.isArray(d.channels)||!d.counts||!d.page||!d.per_page||
+                d.preview!==this.preview||(!d.preview&&(!Array.isArray(d.available)||typeof d.alerts_enabled!=='boolean'||typeof d.site_enabled!=='boolean')))
+                throw Error('订阅数据格式异常，请重试。');
+            const keep=this.guestChanged;
+            g.data=d;g.query.page=d.page;g.at=new Date().toLocaleTimeString('zh-CN',{hour12:false});
+            if(!keep)this.guestResetDraft();
+        }catch(e){
+            if(g!==this.guest||!this.onGuests)return;
+            if([401,403,419].includes(e.status))g.data=null;
+            g.error=control.signal.aborted?'读取超时，请稍后重试。':e.message||'订阅列表读取失败。';
+        }finally{
+            clearTimeout(timer);g.loading=false;g.abort=null;
+        }
+    },
+    guestFilter(params={}){
+        this.fetchGuests({page:1,q:this.guest.input.trim(),...params});
+    },
+    async changeGuests(action,rows=[]){
+        if(!this.onGuests||this.guestPending||this.guest.error)return;
+        const g=this.guest;
+        let payload={action};
+        if(action==='settings'){
+            if(!this.guestChanged)return;
+            if(g.draft.enabled&&this.guestBlock)return msg.warning(this.guestBlock);
+            payload={...payload,enabled:g.draft.enabled,channels:g.draft.channels.slice()};
+        }else{
+            const expected={pause:'active',resume:'paused'}[action];
+            const ids=rows.filter(r=>action==='delete'||r.status===expected).map(r=>r.id);
+            if(!ids.length||ids.length>100)return;
+            if(action==='delete'&&!await confirm('将永久删除选中的 '+ids.length+' 条游客订阅及其接收信息，无法恢复。不会删除套餐或注册用户的订阅。','删除游客订阅'))return;
+            if(g!==this.guest||!this.onGuests||this.guestPending)return;
+            payload.ids=ids;
+        }
+        g.saving=true;
+        try{
+            const result=await this.request('/api/guest-admin',payload);
+            if(g!==this.guest||!this.onGuests)return;
+            if(action==='settings'){g.data.enabled=payload.enabled;g.data.channels=payload.channels.slice()}
+            msg.success(result.message||'操作成功');
+        }catch(e){
+            if(g!==this.guest||!this.onGuests)return;
+            if([401,403,419].includes(e.status)){g.data=null;g.error=e.message}
+            else msg.error(e instanceof TypeError?'操作结果不明，请刷新列表核对后再操作。':e.message);
+            return;
+        }finally{g.saving=false}
+        await this.fetchGuests();
+    },
     runCount(n){return n==null||!Number.isFinite(+n)?'—':Number(n).toLocaleString('zh-CN')},
     runDuration(ms){
         if(ms==null||!Number.isFinite(+ms))return '—';
@@ -394,6 +519,7 @@ mount({
         return this.owner||(scope!=='owner'&&(Array.isArray(caps)?caps.includes(scope):!!caps[scope]));
     },
     canVisit(key){
+        if(key==='guests')return admin&&this.ready&&(this.db.owner===true||+this.db.owner===1);
         if(key==='runs')return admin&&this.ready&&(this.db.owner===true||+this.db.owner===1||this.db.caps?.includes?.('monitor')||!!this.db.caps?.monitor);
         if(!admin)return true;
         const scope=({discovery:'monitor',settings:'content',users:'users',audit:'reports',statistics:'reports',submissions:'reviews',channels:'owner',system:'owner',alerts:'owner'})[key];
@@ -565,7 +691,7 @@ mount({
         if(this.page==='channels')this.inline.notification_template=String(this.inline.notification_template||'').replace(/^.*\{(?:测评链接|ceping)\}.*$/gmi,'').trim();
     },
     async request(url,body,signal){
-        const r=await fetch(url+(asUser?'?mode=user':''),{method:body?'POST':'GET',signal,credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json','X-CSRF-TOKEN':csrf,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
+        const r=await fetch(url+(asUser?(url.includes('?')?'&':'?')+'mode=user':''),{method:body?'POST':'GET',signal,credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json','X-CSRF-TOKEN':csrf,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
         if(r.status===403)throw Object.assign(Error('当前账号无权执行此操作。'),{status:r.status});
         if([401,419].includes(r.status))throw Object.assign(Error('登录状态已过期，请刷新页面并重新登录。'),{status:r.status});
         const o=await r.json().catch(()=>null);

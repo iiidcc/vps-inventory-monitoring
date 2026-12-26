@@ -53,6 +53,11 @@ final class Workspace{
         }
         if($tab==='reports'){
             $subs=DB::table('subscriptions')->selectRaw('product_id,COUNT(*) n')->groupBy('product_id')->pluck('n','product_id');
+            if(class_exists(GuestSubscriptions::class)){
+                foreach(GuestSubscriptions::counts() as $id=>$count){
+                    if($count>0)$subs[$id]=(int)($subs[$id]??0)+$count;
+                }
+            }
             $hits=DB::table('clicks')->pluck('hits','product_id');
             $change=DB::table('events')->where('created_at','>=',now()->subDays(30))->where('stock',1)->groupBy('product_id')->pluck(DB::raw('count(*) as n'),'product_id');
             $view+=compact('subs','hits','change');
