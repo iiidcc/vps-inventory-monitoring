@@ -1,0 +1,16 @@
+{
+  "name": "vps-inventory-ui",
+  "version": "3.0.0",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "build": "node build.cjs"
+  },
+  "devDependencies": {
+    "@element-plus/icons-vue": "2.3.2",
+    "@vue/compiler-dom": "3.5.48",
+    "element-plus": "2.14.10",
+    "esbuild": "0.28.2",
+    "vue": "3.5.48"
+  }
+}

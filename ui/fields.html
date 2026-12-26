@@ -1,0 +1,134 @@
+<form class="forms" @submit.prevent="save" @input="dirty=true;if(scene==='discover'&&$event.target.id.startsWith('edit-discover')){discoveries=null;catalogMessage='';catalogChecked='';catalogSaved=false}" @change="dirty=true">
+  <div class="formBody">
+    <div class="autoPlan" v-if="newProduct&&matches.length">
+      <div><strong>匹配商家目录</strong><span>也可在下方直接输入 PID</span></div>
+      <select aria-label="选择目录套餐自动填写" :value="String(draft.pid)" @change="applyPid($event.target.value)">
+        <option value="">选择未收录的套餐，自动填写规格、价格和链接</option>
+        <option v-for="i in matches" :value="String(i.pid)" :key="i.pid">PID {{i.pid}} · {{txt(i.name)}}</option>
+      </select>
+      <small v-if="autoNote" role="status">{{autoNote}}</small>
+    </div>
+    <div class="info" v-if="scene==='discover'"><v-icon name="InfoFilled"/><div><strong>{{txt(byVendor[draft.id]?.name)}}</strong> · 仅预览公开目录，不自动添加或发布。<br>允许域名：{{byVendor[draft.id]?.domains}}</div></div>
+    <div class="info" v-if="scene==='channels'"><v-icon name="Operation"/><a class="text" href="/manage">前往扩展管理配置渠道凭据 →</a></div>
+    <div class="info" v-if="scene==='profile'"><v-icon name="Operation"/><a class="text" href="/preferences">前往订阅偏好设置降价提醒 →</a></div>
+    <div class="info" v-if="scene==='profile'"><v-icon name="Lock"/>星号代表已绑定的资料，保持原样不会修改。清空字段将解除绑定。</div>
+    <div v-if="scene==='system'" class="info"><v-icon name="Lock"/>{{preview?'测试站独立运行，不发送通知。':'更改设置将作用于正式站。'}} 保存频率不会启动任务。实际检测时间取决于计划任务和商家响应速度。</div>
+    <section v-if="scene==='system'" class="fieldGroup tierPolicy" aria-label="分级监控设置">
+      <div class="tierHeader">
+        <h3>分级监控</h3>
+        <div class="tierModes" role="group" aria-label="检测模式">
+          <button v-for="[value,caption] in [[1,'按级别'],[0,'按商家']]" type="button" :key="value" :disabled="busy||loading"
+            :aria-pressed="editing.tier_enabled===value" @click="editing.tier_enabled=value;dirty=true">{{caption}}</button>
+        </div>
+      </div>
+      <div v-if="!editing.monitor_enabled" class="tierPaused" role="status">监控总开关已关闭。开启下方「允许监控任务」后，计划任务才会执行。</div>
+      <p v-if="editing.tier_enabled">同一轮只读一次搬瓦工标准目录。库存变化、状态未知、目录缺失或异常时，回到购买页复核；距上次购买页实测满 24 小时也会复核。</p>
+      <p v-else>已切换为商家设置的固定间隔。下方四个库存间隔仍可编辑，切回「按级别」后生效。</p>
+      <div v-for="g in tierGroups" :key="g.title" class="tierBlock">
+        <div class="tierHeading"><b>{{g.title}}</b><small>间隔 {{g.min}}–{{g.max}} 分钟</small></div>
+        <small v-if="g.min===60" class="tierDesc">两项任务均需在商家目录设置中开启「随调度检查」。此开关不影响库存初筛。</small>
+        <div class="tierGrid">
+          <div v-for="[k,caption,fallback,note] in g.slots" :key="k" class="tierItem">
+            <div><label :for="'edit-system'+k">{{caption}}</label><small :id="k+'-note'">{{note}}</small></div>
+            <div class="tierEntry">
+              <div><input :id="'edit-system'+k" type="number" inputmode="numeric" :min="g.min" :max="g.max" step="1" required :aria-describedby="k+'-note '+k+'-unit'"
+                v-model.number="editing[k]" :disabled="busy||loading"><span :id="k+'-unit'">分钟</span></div>
+              <small v-if="!Number.isInteger(editing[k])||editing[k]<g.min||editing[k]>g.max" class="tierWarn">请输入范围内的整数</small>
+              <small v-else-if="editing[k]>=60&&editing[k]%60===0">每 {{tierTime(editing[k])}}</small>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <div v-if="scene==='channels'||scene==='profile'" class="info"><v-icon :name="delivery?'Bell':'MuteNotification'"/><div><strong>{{delivery?'投递已启用':'投递关闭'}}</strong> · {{preview?'测试站仅保存偏好，不发送通知，请勿填写正式密钥。':delivery?'投递受当前渠道、商家及套餐配置限制。':'当前站点不发送外部通知。'}}渠道偏好不代表已配置凭据。</div></div>
+    <div v-if="scene==='bulk'" class="info"><v-icon name="Operation"/>已选择 {{selected.length}} 个套餐，未勾选字段保持原值。</div>
+    <template v-if="scene==='import'">
+      <p>先在套餐管理中导出 CSV，按模板填入需要新增的套餐。保留英文列名和 UTF-8 编码，不包含库存历史或账号资料。</p>
+      <input type="file" accept=".csv,text/csv" @change="readCsv">
+      <template v-if="imports.length">
+        <h3>待新增 {{imports.length}} 条</h3>
+        <div class="scroll"><table><thead><tr><th>商家 ID</th><th>套餐</th><th>PID</th></tr></thead><tbody>
+          <tr v-for="(r,i) in imports" :key="i"><td>{{r.vendor_id}}</td><td>{{txt(r.name)}}</td><td>{{r.pid}}</td></tr>
+        </tbody></table></div>
+      </template>
+    </template>
+    <section class="fieldGroup" v-for="g in fieldGroups" :key="g.title">
+      <h3>{{g.title}}</h3>
+      <div class="fields">
+        <section v-for="k in g.keys" :key="k" :class="{wide:long.has(k),toggle:flags.has(k)}">
+          <div class="inputLabel">
+            <input v-if="scene==='bulk'" type="checkbox" :value="k" v-model="chosen" :aria-label="'修改'+labels[k]">
+            <label :for="'edit-'+scene+k">{{scene==='discover'&&k==='url'?'公开目录 HTTPS 地址':labels[k]}}<span v-if="k==='password'&&scene==='user'&&editing.id">（留空不修改）</span></label>
+            <button v-if="scene==='product'&&k==='buy'" type="button" class="text makeBuy" :disabled="busy" @click="generateBuy"><v-icon name="Link"/>按商家参数生成</button>
+          </div>
+          <div v-if="k==='channels'" class="fields">
+            <div v-for="[channel,label] in [['tg','Telegram 私聊'],['tg_channel','Telegram 公共频道'],['ft','Server 酱'],['email','电子邮件'],['bark','Bark'],['pushplus','PushPlus'],['wecom','企业微信'],['dingtalk','钉钉'],['feishu','飞书'],['webhook','Webhook']]" :key="channel" class="toggle">
+              <span>{{label}}</span>
+              <el-switch :model-value="channelList().includes(channel)" :aria-label="label" @change="toggleChannel(channel,$event)"/>
+            </div>
+          </div>
+          <div v-else-if="k==='columns'" class="columnPicker">
+            <div class="columnBank">
+              <label v-for="(label,key) in columnsMap" :key="key">
+                <input type="checkbox" :checked="homeColumns.includes(key)" :disabled="key==='name'" @change="toggleColumn(key,$event.target.checked)">{{label}}
+              </label>
+            </div>
+            <small>套餐名称固定首列。通过箭头调整显示顺序。</small>
+            <div class="columnOrder">
+              <div v-for="(key,i) in homeColumns" :key="key">
+                <span>{{i+1}}. {{columnsMap[key]}}</span>
+                <button type="button" :aria-label="columnsMap[key]+'前移'" :disabled="i<2" @click="moveColumn(i,-1)">←</button>
+                <button type="button" :aria-label="columnsMap[key]+'后移'" :disabled="!i||i===homeColumns.length-1" @click="moveColumn(i,1)">→</button>
+              </div>
+            </div>
+          </div>
+          <input v-else-if="k==='go_seconds'" type="number" required min="1" max="10" step="1" v-model.number="editing[k]" :id="'edit-'+scene+k">
+          <input v-else-if="k==='campaign_start'||k==='campaign_end'" type="datetime-local" v-model="editing[k]" :id="'edit-'+scene+k">
+          <el-switch v-else-if="flags.has(k)" :aria-label="labels[k]" v-model="editing[k]" :active-value="1" :inactive-value="0" :disabled="scene==='bulk'&&!chosen.includes(k)" @change="dirty=true"/>
+          <input v-else-if="k==='pid'&&newProduct" id="edit-productpid" type="text" :value="editing[k]" @input="draft.pid=$event.target.value;autoFill()" maxlength="190" autocomplete="off">
+          <select v-else-if="k==='vendor_id'" v-model="editing[k]" @change="newProduct&&$nextTick(()=>autoFill())" :id="'edit-'+scene+k" :disabled="scene==='bulk'&&!chosen.includes(k)" required>
+            <option value="" disabled>请选择商家</option><option v-for="v in db.vendors" :key="v.id" :value="v.id">{{txt(v.name)}}</option>
+          </select>
+          <select v-else-if="options[k]" v-model="editing[k]" :id="'edit-'+scene+k" required>
+            <option v-for="(v,x) in options[k]" :key="x" :value="x">{{v}}</option>
+          </select>
+          <textarea v-else-if="textArea.has(k)" v-model="editing[k]" :id="'edit-'+scene+k" :rows="k==='notification_template'?6:3" :disabled="scene==='bulk'&&!chosen.includes(k)"></textarea>
+          <input v-else v-model="editing[k]" :id="'edit-'+scene+k" :type="numbers.has(k)?'number':['password','again','current'].includes(k)?'password':k==='email'&&editing[k]!=='********'?'email':'text'" :disabled="scene==='bulk'&&!chosen.includes(k)" :autocomplete="k==='current'?'current-password':['password','again'].includes(k)?'new-password':'off'" :required="['current','again','vurl','buy','name','slug','url','idField','nameField'].includes(k)||k==='password'&&!editing.id" :minlength="['password','again'].includes(k)?12:null">
+          <small v-if="hints[k]&&!flags.has(k)">{{hints[k]}}</small>
+        </section>
+      </div>
+    </section>
+    <section class="fieldGroup" v-if="scene==='discover'">
+      <div class="toggle">
+        <div><b>随调度检查</b><small>每 {{tierTime(db.settings.tier_discovery_min??1440)}} 发现新套餐，每 {{tierTime(db.settings.tier_sync_min??1440)}} 核对配置与价格。不自动上架。</small></div>
+        <el-switch aria-label="随调度检查" v-model="discoveryEnabled" :active-value="1" :inactive-value="0" :disabled="busy" @change="dirty=true"/>
+      </div>
+      <small>预览目录不会保存规则。点「保存规则」后才会记录当前配置。</small>
+    </section>
+    <section class="fieldGroup" v-if="scene==='discover'&&discoveries">
+      <h3>{{catalogSaved?'最近结果':'预览结果'}} · {{discoveries.length}} 条</h3>
+      <small v-if="catalogChecked">上次检查：{{date(catalogChecked)}}</small>
+      <div class="info" v-if="catalogMessage">{{catalogMessage}}</div>
+      <div class="scroll" v-if="discoveries.length">
+        <table class="discovery"><thead><tr><th>编号</th><th>套餐</th><th>状态 / 操作</th></tr></thead>
+          <tbody><tr v-for="(item,i) in discoveries" :key="i">
+            <td>{{item.pid}}</td><td class="wrap">{{txt(item.name)}}</td>
+            <td><span v-if="item.known===true||+item.known===1" class="pill no">已存在</span>
+            <button v-else-if="can('catalog')" type="button" class="text" @click="discovered(item)" :disabled="busy">据此新建</button><span v-else>未录入</span></td>
+          </tr></tbody>
+        </table>
+      </div>
+      <div class="empty" v-else>没有可预览的套餐</div>
+    </section>
+    <div class="warning" v-if="previewProblem">{{previewProblem}}</div>
+    <section class="fieldGroup" v-if="scene==='channels'&&recordPreview"><h3>模板预览</h3><small>使用第一条套餐记录示例渲染，未发送。</small><div class="messagePreview">{{recordPreview}}</div></section>
+    <div class="warning" role="alert" v-if="err">{{err}}</div>
+  </div>
+  <div class="footerActions">
+    <button v-if="drawer" type="button" class="button" @click="cancel" :disabled="busy">取消</button>
+    <button v-else type="button" class="button" @click="resetForm();dirty=false;err=''" :disabled="!dirty||busy">放弃修改</button>
+    <button v-if="scene==='discover'" type="button" @click="save($event,true)" class="button" :disabled="busy||loading">保存规则</button>
+    <button type="submit" class="button primary" :disabled="loading||busy||!!previewProblem||scene==='import'&&!imports.length"><v-icon name="Check"/>{{scene==='discover'?(busy?'读取中…':'预览目录'):busy?'正在保存…':scene==='import'?'确认导入':scene==='submit'?'提交审核':scene==='product'?(draft.id?'保存修改':'添加套餐'):'保存设置'}}</button>
+  </div>
+</form>
+

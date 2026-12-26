@@ -1,0 +1,23 @@
+<?php
+use App\Portal;
+use App\Actions;
+use Illuminate\Support\Facades\Route;
+Route::get('/go/{key}',[App\Go::class,'page'])->where('key','[1-9][0-9]{0,17}|coupon')->name('stock.go');
+Route::get('/go/{key}/out',[App\Go::class,'out'])->where('key','[1-9][0-9]{0,17}|coupon')->middleware('signed:relative')->name('stock.out');
+Route::match(['get','post'],'/{flow}',[App\Accounts::class,'guest'])->whereIn('flow',['recover','register'])->middleware('throttle:20,1');
+Route::get('/{area}',[App\Workspace::class,'screen'])->whereIn('area',['manage','preferences']);
+Route::post('/workspace',[App\Workspace::class,'save'])->middleware('throttle:50,1');
+Route::get('/manage/products.xlsx',[App\Workspace::class,'workbook']);
+Route::get('/',[Portal::class,'home']);
+Route::get('/vendor/{slug}',[Portal::class,'home']);
+Route::get('/index/index/getlist.html',[Portal::class,'catalog']);
+Route::get('/index/index/getlist',[Portal::class,'catalog']);
+Route::get('/{kind}/{id}',[Portal::class,'jump'])->whereIn('kind',['buy','ceping'])->whereNumber('id');
+Route::get('/login',[Portal::class,'loginView'])->name('login');
+Route::post('/login',[Portal::class,'login'])->middleware('throttle:12,1');
+Route::post('/logout',[Portal::class,'logout']);
+Route::get('/admin',[Portal::class,'desk']);
+Route::get('/user',[Portal::class,'desk']);
+Route::get('/api/desk',[Portal::class,'data']);
+Route::get('/api/monitor-runs',[App\RunHistory::class,'board'])->middleware('throttle:60,1');
+Route::post('/api/act',[Actions::class,'handle'])->middleware('throttle:100,1');

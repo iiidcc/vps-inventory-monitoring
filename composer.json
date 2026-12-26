@@ -1,42 +1,29 @@
 {
-    "name": "topthink/think",
-    "description": "the new thinkphp framework",
-    "type": "project",
-    "keywords": [
-        "framework",
-        "thinkphp",
-        "ORM"
-    ],
-    "homepage": "http://thinkphp.cn/",
-    "license": "Apache-2.0",
-    "authors": [
-        {
-            "name": "liu21st",
-            "email": "liu21st@gmail.com"
-        }
-    ],
-    "require": {
-        "php": ">=5.4.0",
-        "topthink/framework": "~5.0.0",
-	    "topthink/think-captcha": "^1.0",
-      "ext-curl": "*",
-        "ext-json": "*"
-    },
-    "autoload": {
-        "psr-4": {
-            "app\\": "application"
-        }
-    },
-    "extra": {
-        "think-path": "thinkphp"
-    },
-    "config": {
-        "preferred-install": "dist"
-    },
-    "repositories": {
-        "packagist": {
-            "type": "composer",
-            "url": "https://packagist.phpcomposer.com"
-        }
+  "name": "iiidcc/vps-inventory-monitoring",
+  "type": "project",
+  "description": "Multi-vendor VPS inventory and price monitoring",
+  "require": {
+    "php": "^8.4",
+    "ext-curl": "*",
+    "ext-dom": "*",
+    "ext-mbstring": "*",
+    "ext-openssl": "*",
+    "ext-pdo_mysql": "*",
+    "ext-zip": "*",
+    "laravel/framework": "^13.0"
+  },
+  "autoload": {
+    "psr-4": {
+      "App\\": "app/"
     }
+  },
+  "scripts": {
+    "post-autoload-dump": [
+      "@php bootstrap/setup.php"
+    ]
+  },
+  "config": {
+    "allow-plugins": false,
+    "sort-packages": true
+  }
 }

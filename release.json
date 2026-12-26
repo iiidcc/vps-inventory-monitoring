@@ -1,0 +1,13 @@
+{
+  "version": "3.0.0",
+  "channel": "stable",
+  "notification_mode": "disabled-by-default",
+  "schema": [
+    "schema.sql",
+    "operations.sql",
+    "delivery.sql",
+    "discovery.sql",
+    "runs.sql"
+  ],
+  "notes": "多商家库存监控、分级调度、运行看板与请求诊断"
+}

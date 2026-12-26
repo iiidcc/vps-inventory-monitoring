@@ -1,251 +1,94 @@
----
+# 🎉 VPS 库存监控系统
 
-# 🎉 欢迎使用 **VPS库存监控系统** 🎉
+**v3.0.0** · 自建一个 VPS 库存看板，让访客查库存、看价格、订阅补货，也让站长知道每一轮查了什么、花了多久、哪些套餐还在等待检测。
 
----
+[在线演示](https://vps.57hs.cn) · [安装指南](docs/INSTALL.md) · [更新日志](CHANGELOG.md) · [下载主分支源码](https://github.com/iiidcc/vps-inventory-monitoring/archive/refs/heads/main.zip)
 
-## 🧐 关于 **VPS库存监控系统**
+> 从旧版升级？v3 使用 Laravel 13 和新的数据表。**不要直接覆盖旧站或在旧库执行安装。** 请先阅读下方的[旧版迁移说明](#旧版迁移说明)。新版默认关闭对外通知。
 
-**VPS库存监控系统** 是一个实时监控 **VPS** 库存信息的工具，让您可以时刻掌握 VPS 库存状态。虽然搭建过程稍微复杂一些，但使用起来非常便捷。系统支持 **微信** 和 **Telegram** 频道推送，确保您第一时间收到库存变化通知。
+## 🧐 关于这个项目
 
-**实时把握库存信息** ➡️ [Demo](https://vps.57hs.cn)
+首页沿用原来的套餐表格。管理员可以把多家商家的套餐放在同一个站点，也可以按商家分别展示。检测地址和购买地址分开维护：系统查库存时不访问推广链接，访客点击购买时先进入站内跳转页，再前往商家。
 
-- **项目原地址**：[vps-inventory-monitoring](https://github.com/546669204/vps-inventory-monitoring)  
-  （更新于 2019年2月，原作者的思想超前，这个项目即使到 2025 年依然有强大生命力！）
-
-- **改进版地址**：[vps-inventory-monitoring by nodeloc](https://github.com/nodeloc/vps-inventory-monitoring)  
-  —— 由 **nodeloc** 大佬在 2023年12月 进行改进，感谢其为社区贡献！  
-  （百度搜索**NodeLoc** 可以看到此大佬打造的一个非常超前的交流论坛网站）
-
----
+| 入口 | 可以做什么 |
+| --- | --- |
+| 首页 `/` | 查看套餐配置、价格、库存、测评与购买入口。站长可调整展示列、公告、优惠码和筛选项。 |
+| 管理后台 `/admin` | 管理商家和套餐，发现新套餐、批量编辑、回收或恢复套餐，查看推广统计，审核用户提交。 |
+| 监控运行看板 `/admin#runs` | 切换耗时与请求次数趋势，查看每轮检测结果、预计净节省、商家响应时间和实时积压。 |
+| 用户中心 `/user` | 收藏套餐、管理订阅、查看库存变化、补货日历和价格历史，设置通知偏好。 |
 
 ## 📖 安装指南
 
-本监控系统支持在 **宝塔面板**、**Docker** 等环境下运行，以下是安装步骤。
+推荐使用 Nginx、PHP 8.6、Composer 2 和 MySQL。项目要求 PHP 8.4 或更高的 8.x 版本；使用宝塔时，请确认网站与计划任务调用的 PHP 版本及扩展一致。
 
-### 环境要求
-- **宝塔面板**
-- **nginx**  
-- **PHP 7.3**  
-- **MySQL 5.5**
+1. 将源码放到**新目录**，创建一个**空数据库**。按[安装指南](docs/INSTALL.md)配置 `.env`、站点 HTTPS 地址及数据库连接。
+2. 安装依赖，生成应用密钥，运行 `php artisan stock:install` 创建首个管理员。没有预设管理员密码。
+3. 将网站运行目录设为 `public/`，配置 Nginx 将不存在的文件路径转给 `index.php`。
+4. 通过 `/login` 登录后台，添加商家和套餐。首次启用时可运行 `php artisan stock:tick --calibrate` 逐项静默校准，核对已知有货、缺货的样本后再配置定时检测。
 
-### 安装步骤
+### 添加第一批套餐
 
-#### 1. 常规部署
+1. 进入「资源管理 → 商家管理」，填写商家名称、检测方式和允许检测的域名。
+2. 有公开目录时，进入「发现套餐」读取目录，核对匹配出的 PID、配置和价格，多选后添加为草稿。**草稿不自动上架、监控或通知。** 没有目录也能在「套餐管理」手动新增。
+3. 在「套餐管理」核对检测地址与购买地址。前者填写不含推广参数的 HTTPS 产品页或接口，后者保留完整的 AFF 链接。确认无误后，再按需启用监控和前台展示。
 
-1. **下载源码**  
-   下载源码： [vps-inventory-monitoring.zip](https://github.com/iiidcc/vps-inventory-monitoring/archive/refs/heads/main.zip)
+### 检测规则示例
 
-2. **上传并解压**  
-   创建一个新站点，将源码文件下载上传到网站根目录，并解压到根目录。
+| 检测方式 | 「检测规则 JSON」怎么填 |
+| --- | --- |
+| 搬瓦工、WHMCS | 留空。内置规则会检查产品配置表单、付款周期或明确的售罄提示。 |
+| HTML 关键词 | `{"in":"可购买","out":"已售罄"}` |
+| JSON 字段 / API | `{"path":"data.stock","in":true,"out":false}` |
 
-3. **创建并导入数据库**  
-   创建数据库并导入 `mysql.sql` 文件。
+关键词必须能区分两种状态。JSON 值按类型匹配，布尔值 `true` 和字符串 `"true"` 不同。遇到超时、验证页、字段缺失或证据冲突，系统记录为待核实，不会仅因页面没有出现“缺货”就判定有货。缺货转有货需要二次确认。
 
-4. **修改数据库配置**  
-   修改数据库配置文件：  
-   `app/database.example.php` → `app/database.php`
+### 设置自动检测
 
-5. **修改网站根目录**  
-   在宝塔面板网站设置中，将运行目录设置为 `public`。
+在项目根目录每分钟执行一次 `php artisan stock:tick`，只检查到期的套餐。需要自动发现套餐时，另行配置 `stock:discover`。完整计划任务与运行条件见[安装指南](docs/INSTALL.md)。
 
-6. **设置伪静态规则**  
-   将伪静态设置为 **thinkphp**。
+在「系统设置 → 分级监控」中，可分别修改以下间隔：
 
-7. **修改配置**  
-   编辑 `app/index/config.php` 文件，修改定时检查间隔时间、域名等相关配置。
+| 套餐状态 | 默认间隔 |
+| --- | ---: |
+| 热门缺货 | 2 分钟 |
+| 有用户订阅的缺货套餐 | 5 分钟 |
+| 普通缺货或待核实 | 10 分钟 |
+| 已确认有货 | 30 分钟 |
 
-8. **访问测试**  
-   完成上述步骤后，使用浏览器打开网站，检查是否能正常访问。
+间隔从**该套餐上一次检测完成**开始计算。到期后由下一次调度处理，失败退避、正在执行的任务和商家响应速度都会影响实际开始时间。分级设置不会自动在服务器上创建定时任务。
 
-#### 2. 设置自动库存检测
+新套餐发现和配置、价格核对各有独立间隔，默认均为 24 小时。要自动核对某个商家，还须在其目录设置中开启「随调度检查」。
 
-为了实时监控库存情况，我们需要设置定时任务来定期检查：
+### 通知与购买跳转
 
-**推荐使用：** `php think vpstest` 命令。
+`ALERTS_ENABLED=false` 时可以查库存、看历史和管理订阅，不会向外发送库存通知。仅做监控时，无需启动投递任务。
 
-**具体步骤：**
+可选渠道包括 Telegram、邮件、Server 酱、Bark、PushPlus、企业微信、钉钉、飞书和 Webhook。通知中的购买入口使用站内 `/go/{套餐ID}`，不直接放入推广地址。
 
-- 使用 `cron+http` 或 `php think vpstest` 设置定时任务。
+## 旧版迁移说明
 
-##### 监控方法 1：通过 **cron+http** 设置定时任务
+旧版使用 ThinkPHP 和 `xm_*` 数据表。v3 的安装命令用于新站初始化，**不会自动迁移旧库**。
 
-1. 打开宝塔面板，进入 **计划任务** 页面。
-2. 选择任务类型为 **URL访问**。
-3. 设置定时执行 **每30分钟**，URL 地址为：  
-   `https://你的域名/index/index/test`
+1. **先备份。** 保存旧站完整代码、配置和数据库，记录原有计划任务及进程守护设置。保留可独立恢复的旧站。
+2. **分开迁移。** 在新库重建商家与套餐对应关系，区分旧表中的 `vurl`（检测地址）和 `buy`（购买地址）。用内置适配器或 JSON 规则替代旧版 PHP 检测函数。
+3. **核对关联。** 按原用户和套餐的对应关系迁移订阅，不能把商家的 PID 直接当作新库套餐 ID。核对账号访问、订阅数、价格、推广参数和旧链接。
+4. **静默切换。** 保持新站通知关闭；切换前停掉旧站的 URL 计划任务、`php think VpsTest` 和相关守护脚本，核对最后增量，再让新站接管。避免新旧两个调度器同时运行。
 
-##### 监控方法 2：通过 **php think vpstest** 设置定时任务
+旧版使用的 `mysql.sql`、ThinkPHP 伪静态、`/index/index/test` 和旧 Docker Compose 配置不适用于 v3。维护旧站可查阅[升级前的说明](https://github.com/iiidcc/vps-inventory-monitoring/blob/d18df3f38b6db3f13f14eb2e18a1bdbbde4116ae/README.md)。
 
-1. 创建 `screen` 会话：
-   ```bash
-   screen -S vpstest
-   ```
+## ❓ 常见问题
 
-2. 切换到网站根目录：
-   ```bash
-   cd [网站根目录]
-   ```
+**后台能打开，为什么没有检测记录？**  
+核对系统、商家、套餐三处的监控开关，检查套餐是否已到期，再确认服务器计划任务指向这个项目及正确的 PHP 版本。仅将套餐设为首页可见不会开启监控。
 
-3. 运行命令：
-   ```bash
-   php think VpsTest
-   ```
+**为什么一轮查完还有任务积压？**  
+积压统计的是此刻已经到期的套餐。短周期套餐可能在长轮次结束前再次到期。看板可查看具体套餐、到期时间与等待时长，区分新到期和长期积压。
 
-4. 按下 **CTRL + A**，然后按 **D** 退出 `screen`。
+**怎么看“预计净节省”？**  
+符合条件的搬瓦工套餐可批量读取商家目录。目录与近期可信的购买页结果一致时，可省去本次购买页请求；目录缺失、结果变化或证据过期时，仍会复核。预计净节省按“免查套餐数 − 目录实际请求数”计算，可能为负。重试和跳转都计入实际 HTTP 请求次数。
 
-5. 重新进入 `screen` 查看进程：
-   ```bash
-   screen -r vpstest
-   ```
+## 📅 更新与致谢
 
----
+v3.0.0 将原来的单页查询与脚本检测扩展为多商家管理后台、用户中心和分级监控。完整版本变化及早期记录见[更新日志](CHANGELOG.md)。
 
-## 🛠️ **vpstest 会话守护使用方法**
-
-为了确保 `VpsTest` 命令在后台一直运行，可以使用以下脚本来守护这个进程。
-
-### 步骤：
-
-1. **修改路径**  
-   修改脚本 `/app/index/daemon/run_php_think_VpsTest.sh` 中的 `WEB_ROOT`，将其设置为实际的 **网站根目录**，如：  
-   `WEB_ROOT="/www/wwwroot/vps.57hs.cn"`
-
-2. **给脚本赋予执行权限：**  
-   ```bash
-   chmod +x /www/wwwroot/网站根目录文件夹名称/app/index/daemon/run_php_think_VpsTest.sh
-   ```
-
-3. **设置宝塔计划任务**
-
-   - 打开宝塔面板 -> **计划任务** -> **添加任务**。
-   - 任务类型选择 **Shell脚本**。
-   - 设置执行周期为 **每1分钟**，然后填入脚本路径：
-     ```bash
-     bash /www/wwwroot/vps.57hs.cn/app/index/daemon/run_php_think_VpsTest.sh
-     ```
-
----
-
-## 📦 **Docker 部署方式**
-
-1. 安装 **Docker**：
-   如果你使用 Docker，按照以下步骤进行部署。
-
-2. 克隆仓库：
-   ```bash
-   git clone https://github.com/iiidcc/vps-inventory-monitoring.git
-   ```
-
-3. 进入目录：
-   ```bash
-   cd vps-inventory-monitoring
-   ```
-
-4. 启动 Docker Compose：
-   ```bash
-   docker-compose up -d
-   ```
-
-5. 访问 Docker 容器：  
-   访问 `http://<服务器IP>:7780` 即可看到运行的系统。
-
----
-
-## ❓ **常见问题解答**
-
-1. **添加页面出现404错误**  
-   - **解决方法：** 设置 **URL ReWrite**。
-
-2. **添加后不会检测**  
-   - **解决方法：** 修改数据库中的 `xm_index` 表的 `status` 字段为 `1`（表示通过审核）。
-
-3. **权限管理**  
-   - **解决方法：** 修改 `app/index/config.php` 文件进行设置。
-
-4. **后台运行验证程序**  
-   - **步骤：**
-     ```bash
-     screen -S vpstest   # 创建 screen 会话
-     cd [网站根目录]    # 切换到网站根目录
-     php think VpsTest   # 运行命令
-     CTRL + A D         # 退出 screen 会话
-     ```
-     - 重新进入 `screen` 会话：
-     ```bash
-     screen -r vpstest
-     ```
-
-5. **管理员设置**  
-   - 访问 `app/index/view/index`，编辑 `index.html` 文件，删除注册部分的注释。
-   - 在数据库 `xm_user` 表中找到自己注册的账号 ID，然后编辑 `app/index/config.php` 文件，设置 `adduid` 为该 ID，将新注册的账号设为管理员。
-
-6. **添加 VPS**  
-   - 访问 `http://你的域名/index/index/edit` 添加 VPS。   我一般在数据库上直接添加跪求大佬们优化本项目
-
----
-
-## 📝 **函数说明**
-
-- `$curl["Code"]` - 返回状态码  
-- `$curl["RequestHeader"]` - 请求头  
-- `$curl["ResponseHeader"]` - 返回头  
-- `$str` - 返回源代码  
-- `$value["stock"]` - 原库存状态  
-
-### 🧪 演示检测函数
-```php
-if ($curl["Code"] != 200) {  // 首先判断状态码
-    return false;
-}
-if (strpos($str, "MineCloud") === false) {  // 检测是否正常打开
-    return $value["stock"];  // 返回原库存状态
-}
-if (strpos($str, "缺货中") !== false) {  // 检测是否含有缺货关键词
-    return false; 
-}
-return true;
-```
-
-### 🌐 搬瓦工检测
-```php
-if ($curl["Code"] != 200) { 
-    return false;
-}
-if (strpos($str, "Bandwagon") === false) { 
-    return $value["stock"];
-}
-if (strpos($str, "Out of Stock") !== false) { 
-    return false; 
-}
-return true;
-```
-
----
-
-## 📅 **更新日志**
-
-- **2019-02-25**  
-  新增 Docker 安装方式。
-
-- **2018-08-27**  
-  更新 ThinkPHP 内核为 5.0.20，优化 PHP 7 执行效率。
-
-- **2018-06-01**  
-  增加注册验证码，支持多线程监测，提高检测速度。
-
-- **2018-04-07**  
-  更新 `go_curl` 函数，返回更多可用信息并新增调试功能。
-
-- **2018-03-23**  
-  更新 Telegram 推送支持，支持频道推送和私人定制推送。  
-
-- **2018-03-19**  
-  更新命令行方式验证。
-
-- **2018-03-18**  
-  基于[#3](https://github.com/546669204/vps-inventory-monitoring/issues/3)进行改进。
-
----
-
-希望这篇文档能够帮助您顺利安装和使用 **VPS库存监控系统**！如有任何问题，欢迎随时联系！😊
+感谢 [546669204 的原项目](https://github.com/546669204/vps-inventory-monitoring) 和 [NodeLoc 的改进版](https://github.com/nodeloc/vps-inventory-monitoring)（2023 年 12 月）。本仓库由 [iiidcc](https://github.com/iiidcc/vps-inventory-monitoring) 继续维护。

@@ -1,0 +1,57 @@
+/* Self-contained visual equivalent of the existing 3.x Bootstrap condensed
+   table page. The header stays full-width while only the table scrolls. */
+* {box-sizing:border-box}
+body {margin:0; color:#333; background:#fff url(/static/top2.jpg) no-repeat 50% -5px; font:14px/1.42857143 "Helvetica Neue",Helvetica,Arial,sans-serif}
+h1 {font-size:36px; font-weight:500; line-height:1.1; margin:20px 0 10px}
+p {margin:0 0 10px}
+a {color:#337ab7; text-decoration:none}
+a:hover,a:focus {color:#23527c; text-decoration:underline}
+header,footer {display:flow-root; text-align:center}
+.new-promotion {background:#f0ad4e; line-height:48px; font-size:20px}
+.siteLogo {vertical-align:middle; max-height:48px; max-width:min(30vw,160px); margin-right:12px}
+.filters {display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding-top:10px}
+.filters select,.filters input {font:inherit; height:34px; padding:6px 10px; color:#555; border:1px solid #ccc; background:#fff; border-radius:4px}
+.filters select {max-width:min(270px,100%)}
+.filters input {width:88px}
+.mid {vertical-align:middle}
+.red {color:red}
+.strong {font-weight:700}
+button,input {font:inherit; color:inherit; margin:0}
+.btn {display:inline-block; font-weight:400; text-align:center; white-space:nowrap; vertical-align:middle; border:1px solid transparent; padding:6px 12px; border-radius:4px; line-height:1.42857143; color:white; cursor:pointer; user-select:none}
+.btn:hover,.btn:focus {color:white; text-decoration:none}
+.btn:disabled {cursor:progress; opacity:.6}
+#coupon {padding:0 6px}
+.warning {background:#f0ad4e; border-color:#eea236}
+.warning:hover {background:#ec971f; border-color:#d58512}
+.success {background:#5cb85c; border-color:#4cae4c}
+.success:hover {background:#449d44; border-color:#398439}
+.danger {background:#d9534f; border-color:#d43f3a}
+.danger:hover {background:#c9302c; border-color:#ac2925}
+.info {background:#5bc0de; border-color:#46b8da}
+.info:hover {background:#31b0d5; border-color:#269abc}
+.muted {background:#777; cursor:default}
+main {max-width:1470px; margin:auto; padding:10px 15px 0}
+.toolbar {display:flex; gap:5px; padding:10px 0; align-items:center; flex-wrap:wrap}
+#search {margin-left:auto; max-width:calc(100% - 45px); height:34px; padding:6px 12px; color:#555; background:#fff; border:1px solid #ccc; border-radius:4px; box-shadow:inset 0 1px 1px #00000013}
+#search:focus {border-color:#66afe9; outline:0; box-shadow:inset 0 1px 1px #00000013,0 0 8px #66afe999}
+#search::placeholder {color:#999}
+#refresh {color:#333; background:#fff; border-color:#ccc}
+#refresh:hover {background:#e6e6e6; border-color:#adadad}
+svg {vertical-align:-2px}
+.scroller {overflow:auto; border:1px solid #ddd; border-radius:4px}
+table {width:100%; border-spacing:0; border-collapse:collapse; border-bottom:1px solid #ddd}
+th,td {text-align:center; vertical-align:middle; min-width:80px}
+th {padding:8px; line-height:24px; white-space:nowrap; border-bottom:1px solid #ddd}
+td {padding:5px}
+th + th,td + td {border-left:1px solid #ddd}
+tr + tr td {border-top:1px solid #ddd}
+tr > :first-child {min-width:150px; font-weight:bold}
+tr > [data-key="route"] {min-width:180px}
+tr > [data-key="ceping"] {min-width:130px}
+tr > [data-key="buy"] {min-width:90px}
+tr > [colspan] {font-weight:400}
+tbody tr:nth-child(odd) {background:#f9f9f9}
+tbody tr:hover {background:#f5f5f5}
+td .btn {padding:5px 10px; font-size:12px; line-height:1.5; border-radius:3px}
+.badge-hot {display:inline-block; min-width:10px; padding:3px 6px; font-size:12px; font-weight:700; line-height:12px; color:white; white-space:nowrap; vertical-align:baseline; background:red; border-radius:10px}
+time {display:block; color:#666; font-size:12px}

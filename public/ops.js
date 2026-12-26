@@ -1,0 +1,1 @@
+document.querySelectorAll('button[data-confirm]').forEach(b=>b.form.addEventListener('submit',e=>{if(!confirm('确认执行「'+b.textContent+'」？'))e.preventDefault()}));document.querySelector('aside .active')?.scrollIntoView({block:'nearest',inline:'nearest'});
