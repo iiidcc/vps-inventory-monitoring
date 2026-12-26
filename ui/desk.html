@@ -203,6 +203,9 @@
           <div class="empty panel" v-if="!runData&&!runError">正在读取监控记录…</div>
           <template v-if="runData">
             <p class="runPaused" v-if="!+runData.enabled"><v-icon name="InfoFilled"/>监控总开关已关闭，当前仅展示上次检测记录。</p>
+            <div v-if="guardInfo" class="cronGuard" :class="guardInfo.tone" role="status">
+              <strong>计划任务保护 · {{guardInfo.title}}</strong><span>{{guardInfo.message}}</span>
+            </div>
             <div class="empty panel" v-if="!runCurrent">暂无运行记录。首次执行库存检测后，轮次和商家耗时会显示在这里。</div>
             <template v-if="runCurrent">
               <div class="runHeading">

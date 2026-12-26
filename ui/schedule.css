@@ -1,4 +1,11 @@
 .clockPanel{padding:20px 24px;margin-bottom:0;min-width:0}
+.cronGuard{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 14px;line-height:1.7;font-size:13px;border-radius:9px;padding:10px 14px;color:var(--quiet);background:var(--soft)}
+.clockPanel .cronGuard{margin:14px 0}
+.cronGuard strong{font-weight:600}
+.cronGuard span{flex:1 1 300px}
+.cronGuard.active{background:var(--brand-soft);color:var(--brand)}
+.cronGuard.wait{background:var(--warn-bg);color:var(--warn)}
+.cronGuard.fault{background:var(--danger-bg);color:var(--rose)}
 .clockPanel .clockTitle,.clockPanel .clockSummary,.clockPanel .clockCopy,.clockPanel .clockTitle h2{display:flex;align-items:center;gap:10px}
 .clockPanel .clockTitle{justify-content:space-between}
 .clockPanel .clockTitle h2{color:var(--ink);margin:0;font-size:17px}
@@ -12,6 +19,8 @@
 .clockPanel summary{padding:13px 0;cursor:pointer;color:var(--ink);font-size:14px;font-weight:600}
 .clockPanel summary span{margin-left:10px;font-size:12px;color:var(--quiet);font-weight:400}
 .clockPanel .clockSetup{border-top:1px solid var(--line)}
+.clockPanel .clockLimited{display:flex;align-items:center;gap:8px;color:var(--ink);font-weight:600;cursor:pointer}
+.clockPanel .clockLimited+p{margin-top:3px}
 .clockPanel .tierModes{display:inline-flex;flex-wrap:wrap}
 .clockPanel ol{padding-left:22px}
 .clockPanel .clockCopy{margin:5px 0 14px}

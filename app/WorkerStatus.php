@@ -17,12 +17,64 @@ final class WorkerStatus
         $row = DB::table('monitor_heartbeat')->where('task', 'inventory_worker')->first();
         $last = DB::table('monitor_runs')->where('mode', 'scheduled')->orderByDesc('id')->value('started_at');
         $dir = base_path();
-        $result = self::describe($row, $last, time()) + self::setup(
+        $result = self::describe($row, $last, time()) + ['guard'=>self::guard()] + self::setup(
             $dir, PHP_MAJOR_VERSION . PHP_MINOR_VERSION, is_file(base_path('inventory-worker.php')),
             is_file(base_path('inventory-cron.sh'))
         );
 
         return response()->json($result)->header('Cache-Control', 'private, no-store');
+    }
+
+    // Only the cron wrapper writes this file (by atomic rename). Never take its
+    // launch lock here: a dashboard refresh must not skip a scheduled check.
+    public static function guard(): array
+    {
+        $path = base_path('storage/framework/inventory-cron.state');
+        if (is_link($path)) return ['status'=>'unknown'];
+        if (!file_exists($path)) return ['status'=>'none'];
+        $line = is_file($path) ? @file_get_contents($path, false, null, 0, 128) : false;
+        if ($line === false || strlen($line) >= 128) return ['status'=>'unknown'];
+        return self::parseGuard($line, time());
+    }
+
+    public static function parseGuard(string $line, int $now): array
+    {
+        // Never expose arbitrary file contents, paths or command output.
+        $unknown = ['status'=>'unknown'];
+        if (!preg_match('/^([1-9][0-9]{0,10}) ([a-z0-9-]+)(?: ([1-4]) ([1-9][0-9]{0,10}))?\n?$/D', $line, $m)) {
+            return $unknown;
+        }
+        $at = (int)$m[1];
+        if ($at > $now) return $unknown;
+        $state = $m[2];
+        $stamp = ['recorded_at'=>date('Y-m-d H:i:s', $at)];
+        $resources = ['memory', 'load', 'pressure-memory', 'pressure-io'];
+        if (isset($m[3])) {
+            $reason = substr($state, 9);
+            $strikes = (int)$m[3];
+            $minutes = [1=>5, 2=>10, 3=>20, 4=>30][$strikes];
+            $retry = (int)$m[4];
+            if (!str_starts_with($state, 'cooldown-') || !in_array($reason, $resources, true)
+                || $retry !== $at + $minutes * 60) return $unknown;
+            return $stamp + [
+                'status'=>$now < $retry ? 'cooldown' : 'due', 'reason'=>$reason,
+                'strikes'=>$strikes, 'minutes'=>$minutes, 'retry_at'=>date('Y-m-d H:i:s', $retry),
+            ];
+        }
+        if ($state === 'ok') return $stamp + ['status'=>'ok'];
+        if ($state === 'running') {
+            // Ordinary jobs need not finish within the limited-mode timeout.
+            return $stamp + ['status'=>$now - $at > 120 ? 'unconfirmed' : 'running'];
+        }
+        if (!str_starts_with($state, 'blocked-')) return $unknown;
+        $reason = substr($state, 8);
+        if ($reason === 'io') $reason = 'pressure-io';
+        $blocked = $stamp + ['status'=>'blocked'];
+        if (preg_match('/^exit-([1-9][0-9]{0,2})$/D', $reason, $exit) && (int)$exit[1] <= 255) {
+            return $blocked + ['reason'=>'exit', 'exit_code'=>(int)$exit[1]];
+        }
+        if (in_array($reason, $resources, true)) return $stamp + ['status'=>'legacy', 'reason'=>$reason];
+        return $blocked + ['reason'=>in_array($reason, ['metrics','pressure'], true) ? 'metrics' : 'other'];
     }
 
     // Dates are stored in the app timezone. A recent inventory run does not prove a

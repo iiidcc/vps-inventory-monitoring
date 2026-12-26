@@ -118,7 +118,7 @@ final class RunHistory
             $runs[]=self::row($row,$now);
         }
         return response()->json(['now'=>date('Y-m-d H:i:s',$now),'enabled'=>(bool)Portal::settings()['monitor_enabled'],
-            'backlog'=>RunBacklog::snapshot(),'runs'=>$runs])
+            'guard'=>WorkerStatus::guard(),'backlog'=>RunBacklog::snapshot(),'runs'=>$runs])
             ->header('Cache-Control','no-store, private');
     }
 }

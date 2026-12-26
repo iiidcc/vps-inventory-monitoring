@@ -12,14 +12,54 @@ const states = {
   paused:    ['监控已暂停','任务已接入，仍会定期报到。打开下方监控开关并保存即可恢复。'],
   idle:      ['已接入','这一分钟无需另开一轮检测，任务会继续运行。']
 }
+// The shell script, the monitor switch and individual sweeps have independent
+// lifecycles. An old "ok" record is not evidence of a live schedule.
+function describeGuard(g){
+  if(!g)return null
+  const reason=({
+    memory:'可用内存不足',load:'服务器负载过高',metrics:'无法读取服务器资源数据',
+    'pressure-memory':'内存压力过高','pressure-io':'磁盘读写等待过久',
+    exit:'脚本异常退出（退出码 '+g.exit_code+'）'
+  })[g.reason]||'上次执行异常'
+  switch(g.status){
+    case 'none':return {title:'暂无记录',message:'仅使用宝塔计划任务脚本时才有保护记录。'}
+    case 'ok':return {title:'上次正常',message:'脚本记录时间：'+g.recorded_at+'。'}
+    case 'running':return {title:'脚本执行中',message:'本轮开始于 '+g.recorded_at+'。',tone:'active'}
+    case 'cooldown':
+    case 'due':{
+      const wait=g.strikes===4?'连续 4 次或以上，本次等待 30 分钟（上限）':'连续 '+g.strikes+' 次，本次等待 '+g.minutes+' 分钟'
+      const due=g.status==='due'
+      const next=due?'已到复查时间（'+g.retry_at+'），等待原计划任务再次检查。':'预计 '+g.retry_at+' 复查，资源恢复后再运行。'
+      return {title:due?'等待复查':'暂缓执行',message:reason+'。'+wait+'。'+next,tone:'wait'}
+    }
+    case 'legacy':return {title:'旧版保护记录',message:reason+'。尚无复查时间，请检查宝塔任务日志和脚本版本。',tone:'wait'}
+    case 'blocked':return {title:'需人工恢复',message:reason+'。请检查宝塔任务日志，排除故障后按监控教程恢复原任务。',tone:'fault'}
+    case 'unconfirmed':return {title:'需人工确认',message:'自 '+g.recorded_at+' 起未收到结束记录。上轮可能仍在执行，也可能已中断。请检查进程和宝塔任务日志，不要重复启动。',tone:'wait'}
+    default:return {title:'状态不明',message:'无法确认保护记录，请检查文件权限、服务器时间和宝塔任务日志。',tone:'wait'}
+  }
+}
 export default {
-  data:()=>({clock:null, clockError:'', clockRequest:null, clockTimer:0, clockMode:'once'}),
+  data:()=>({clock:null, clockError:'', clockRequest:null, clockTimer:0, clockMode:'once', clockLimited:false}),
   computed:{
     showClock(){return this.page==='schedule' && this.owner && this.ready},
+    guardInfo(){
+      if(this.onRuns)return this.runError?null:describeGuard(this.runData?.guard)
+      return this.showClock&&!this.clockError?describeGuard(this.clock?.guard):null
+    },
+    // A preflight cooldown can occur before the very first heartbeat.
+    clockFirst(){return this.clock?.status==='waiting'&&(!this.clock.guard||this.clock.guard.status==='none')},
+    clockSummary(){
+      if(this.clockError||['daemon','existing'].includes(this.clock?.source))return true
+      if(this.clock?.status==='waiting')return this.clockFirst
+      return !this.guardInfo?.tone
+    },
     clockInfo(){return states[this.clock?.status]||states.unknown},
     clockActive(){return ['running','checked','idle'].includes(this.clock?.status)},
     clockSource(){return ({once:'单次脚本',daemon:'常驻进程',existing:'原有计划任务'})[this.clock?.source]||'未识别'},
-    clockBoot(){return this.clock?.[this.clockMode]||''}
+    clockBoot(){
+      const cmd=this.clock?.[this.clockMode]||''
+      return cmd&&this.clockMode==='once'&&this.clockLimited?cmd+' --limited':cmd
+    }
   },
   watch:{
     showClock(active){active?this.checkClock():this.stopClock()}
@@ -48,7 +88,10 @@ export default {
         if(!this.clock&&data.source==='daemon')this.clockMode='daemon'
         this.clock=data;this.clockError=''
       }catch(e){
-        if(req===this.clockRequest)this.clockError=req.signal.aborted?'读取超时，请稍后重试。':e.message
+        if(req===this.clockRequest){
+          if([401,403,419].includes(e.status))this.clock=null
+          this.clockError=req.signal.aborted?'读取超时，请稍后重试。':e.message
+        }
       }finally{
         clearTimeout(limit)
         if(req===this.clockRequest){

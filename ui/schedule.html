@@ -6,9 +6,12 @@
   <div v-if="clockError" class="clockWarn" role="alert">{{clockError}} 运行状态未更新。</div>
   <p v-if="!clock&&!clockError">正在检查最近一次运行…</p>
   <template v-if="clock">
-    <div class="clockSummary" role="status">
+    <div class="clockSummary" role="status" v-if="clockSummary">
       <strong :class="{good:clockActive&&!clockError}">{{clockError?'状态待确认':clockInfo[0]}}</strong>
       <span v-if="!clockError">{{clockInfo[1]}}</span>
+    </div>
+    <div v-if="guardInfo" class="cronGuard" :class="guardInfo.tone" role="status">
+      <strong>计划任务保护 · {{guardInfo.title}}</strong><span>{{guardInfo.message}}</span>
     </div>
     <dl class="clockStats">
       <div><dt>接入方式</dt><dd>{{clockSource}}</dd></div>
@@ -19,13 +22,13 @@
     <p>按级别监控时，每分钟优先巡检搬瓦工缺货套餐，直接查原编号的购买页。上轮没查完的优先。
       <button type="button" class="text" @click="go('runs')">查看运行看板 →</button>
     </p>
-    <details class="clockSetup" :open="clock.status==='waiting'">
+    <details class="clockSetup" :open="clockFirst">
       <summary>如何接入宝塔？<span>只需设置一次</span></summary>
       <div v-if="!clock.installed" class="clockWarn">项目根目录缺少 inventory-worker.php，请先补齐安装文件。</div>
       <div v-else-if="clockMode==='once' && clock.cron_installed===false" class="clockWarn">项目根目录缺少 inventory-cron.sh，请先补齐安装文件。</div>
       <div v-else-if="!clockBoot" class="clockWarn">无法生成适合当前目录的 Linux 脚本。请核对安装路径。</div>
       <template v-else>
-        <p class="clockWarn" v-if="clock.status!=='waiting'">如已有库存任务，请勿重复添加。更换接入方式前，先停用旧任务。</p>
+        <p class="clockWarn" v-if="!clockFirst">如已有库存任务，请勿重复添加。更换接入方式前，先停用旧任务。</p>
         <div class="tierModes" role="group" aria-label="宝塔接入方式">
           <button type="button" :aria-pressed="clockMode==='once'" @click="clockMode='once'">计划任务（推荐）</button>
           <button type="button" :aria-pressed="clockMode==='daemon'" @click="clockMode='daemon'">进程守护</button>
@@ -44,6 +47,10 @@
           </ol>
           <label for="clock-dir">运行目录</label>
           <div class="clockCopy"><input id="clock-dir" readonly :value="clock.dir" @focus="$event.target.select()"><button type="button" class="button" @click="copyClock('clock-dir')">复制目录</button></div>
+        </template>
+        <template v-if="clockMode==='once'">
+          <label class="clockLimited"><input type="checkbox" v-model="clockLimited" aria-describedby="clock-limited-note">启用资源保护（可选）</label>
+          <p id="clock-limited-note">建议首次全量校准完成后再勾选。资源紧张时会暂缓执行，稍后自动复查。勾选只改变下方脚本，复制到宝塔并保存后才生效。</p>
         </template>
         <label for="clock-command">{{clockMode==='once'?'脚本内容':'启动命令'}}</label>
         <div class="clockCopy"><input id="clock-command" readonly :value="clockBoot" @focus="$event.target.select()"><button type="button" class="button primary" @click="copyClock('clock-command')">复制{{clockMode==='once'?'脚本':'命令'}}</button></div>
