@@ -10,10 +10,12 @@ Artisan::command('stock:tick {--calibrate : 强制逐项静默校准}',function(
     if(config($preview?'database.staging_database':'database.production_database')!==DB::connection()->getDatabaseName())throw new RuntimeException('Wrong DB for environment');
     $silent=(bool)$this->option('calibrate')||$preview||!config('app.alerts_enabled');
     if(!Portal::settings()['monitor_enabled'])return $this->info('Monitoring paused');
-    if(!$this->option('calibrate')&&!(App\Alerts::enabled()&&App\Alerts::readySince()===null)
-        && App\RunBacklog::snapshot(false)['due']===0){
-        $this->line('No inventory due');
-        return 0;
+    if(!$this->option('calibrate')&&!(App\Alerts::enabled()&&App\Alerts::readySince()===null)){
+        $queue=App\RunBacklog::snapshot(false);
+        if(!$queue['due'] && empty($queue['patrol'])){
+            $this->line('No inventory due');
+            return 0;
+        }
     }
     $stats=Monitor::sweep((bool)$this->option('calibrate'),record:true);
     $this->info(json_encode($stats+['forced_silent'=>$silent,'completed'=>date('c'),'delivery_rows'=>DB::table('delivery_jobs')->count()]));

@@ -126,17 +126,41 @@ final class Monitor
         }
         $pattern = '~^\s*(?:out\s+of\s+stock|sold\s+out)[.!]?\s*$~iu';
         $out = preg_match($pattern, $text) || stripos($text, 'we are currently out of stock on this plan') !== false;
+        $gone="~^(?:the )?(?:requested )?(?:product (?:not found|(?:does not|doesn't) exist|is no longer available)|invalid product (?:id|selection))[.!]?$~iD";
+        if($adapter==='bwh'){
+            $marker=is_string($rule['out']??null)?trim($rule['out']):'';
+            if(($marker!=='' && mb_stripos($text,$marker)!==false)
+                || preg_match('~\b(?:out of stock|sold out)\b|已售罄|暂时缺货~iu',$text)){
+                return self::result(0,'商家明确显示缺货');
+            }
+        }
+        if($adapter==='bwh' && preg_match($gone,trim($text)))$out=true;
         foreach ($doc->querySelectorAll('h1,h2,h3,h4,.errorbox,.alert-danger') as $box) {
-            if (preg_match($pattern, $box->textContent)) {
+            if (preg_match($pattern, $box->textContent) || ($adapter==='bwh' && preg_match($gone,trim($box->textContent)))) {
                 $out = true;
                 break;
             }
         }
+        if($adapter==='bwh' && $out)return self::result(0,'商家明确显示缺货');
         foreach ($doc->querySelectorAll('form[action]') as $form) {
+            $cycle=$form->querySelector('select[name="billingcycle"]:not([disabled]),input[name="billingcycle"]:not([disabled])');
+            // A fixed-term offer can have a normal order form without a cycle picker.
+            $fixed=$adapter==='bwh' && !$form->querySelector('[name="billingcycle"]')
+                && $form->querySelector('button[type="submit"]:not([disabled]),input[type="submit"]:not([disabled]),button:not([type]):not([disabled])');
             if (preg_match('/[?&]a=confproduct(?:&|$)/i', (string) $form->getAttribute('action'))
-                && ($adapter === 'whmcs' || stripos($text, 'Product Configuration') !== false)
-                && $form->querySelector('select[name="billingcycle"]:not([disabled]),input[name="billingcycle"]:not([disabled])')) {
-                return $out ? self::result(null, '有货与缺货证据冲突') : self::result(1, '产品配置表单及付款周期有效');
+                && ($adapter === 'whmcs' || preg_match('~Product Configuration|Configure (?:Your )?Product|配置产品~iu',$text))
+                && ($cycle || $fixed)) {
+                if($adapter==='bwh' && isset($rule['_requested_pid'])){
+                    $query=(string)parse_url($form->getAttribute('action'),PHP_URL_QUERY);
+                    parse_str($query,$fields);
+                    $ids=isset($fields['pid'])?[$fields['pid']]:[];
+                    foreach($form->querySelectorAll('input[name="pid"][value]') as $field)$ids[]=$field->getAttribute('value');
+                    foreach($ids as $id){
+                        if(!is_string($id)||!preg_match('/^[1-9][0-9]*$/D',$id))return self::result(null,'产品编号不明确');
+                        if($id!==$rule['_requested_pid'])return self::result(0,'原编号已不可购，配置页显示其他编号');
+                    }
+                }
+                return $out ? self::result(null, '有货与缺货证据冲突') : self::result(1, $cycle?'产品配置表单及付款周期有效':'固定周期购买页有效');
             }
         }
         return $out ? self::result(0, '商家明确显示缺货') : self::result(null, '未取得可靠的产品库存证据');
@@ -248,11 +272,19 @@ final class Monitor
             }
             if (in_array($code, [301, 302, 303, 307, 308], true)) {
                 $url = (string) curl_getinfo($ch, CURLINFO_REDIRECT_URL);
+                if(!$catalogue && $adapter==='bwh' && preg_match('~[?&]pid=([1-9][0-9]*)(?:&|$)~D',$url,$to)
+                    && $to[1]!==$pid && self::target($url,$hosts,$adapter,$to[1],false)){
+                    return self::result(0,'原编号已不可购，跳转至其他编号');
+                }
                 continue;
             }
             if ($catalogue) {
                 return $code === 200 ? ['body' => $body] : self::result(null, '目录服务返回 HTTP ' . $code);
             }
+            if($adapter==='bwh' && $hop===0 && in_array($code,[404,410],true)){
+                return self::result(0,'原编号购买页不存在，按缺货处理');
+            }
+            $rule['_requested_pid']=$pid;
             $classified = self::classify($adapter, $code, $body, $rule);
             if ($classified['stock'] === 1 && !empty($rule['prices'])) {
                 $classified['prices'] = PriceWatch::extract($adapter, $body, $rule, $rule['_currency']);
@@ -368,6 +400,7 @@ final class Monitor
             }
             $start = microtime(true);
             $until = $start + (PHP_SAPI === 'cli' ? 60 : 23);
+            if(isset($job->roundEnd)) $until = min($until, $job->roundEnd);
             $old = $product->stock === null ? null : (int) $product->stock;
             if ($job && ($job->expected != $product || $job->supplier != $vendor)) {
                 return self::result(null,'读取目录期间配置有变，稍后重试')+['skipped'=>true];
@@ -476,6 +509,9 @@ final class Monitor
     private static function measureJob(object $job,?Alerts $batch):array
     {
         $result=self::measure((int)$job->id,false,$batch,$job);
+        if(!empty($job->watch) && empty($result['skipped']) && isset($result['stock'])){
+            $job->meter->watched((int)$job->vendor_id);
+        }
         $job->meter?->product((int)$job->vendor_id,(bool)$job->same,$result);
         return $result;
     }
@@ -556,6 +592,8 @@ final class Monitor
     {
         $batch = $force ? null : Alerts::begin();
         $baseline=$force || (bool)$batch?->calibrating();
+        $scheduled=PHP_SAPI==='cli' && !$baseline && $meter!==null;
+        $stats['deferred']=0;
         [$same,$due,$last]=InventoryPlan::prepare(Portal::settings(),$baseline,$baseline,$stats,$meter);
         $width = PHP_SAPI === 'cli' && function_exists('curl_multi_init') && function_exists('curl_multi_exec')
             ? min(4, max(1, (int) config('app.vendor_parallelism', 1))) : 1;
@@ -570,14 +608,31 @@ final class Monitor
             ++$stats[$result['stock']===1?'available':'sold'];
         }
         $meter?->pulse(true);
+        $draining=false;
         foreach (self::waves($due, $width) as $wave) {
             $notBefore = 0;
             foreach ($wave as $row) {
                 $notBefore = max($notBefore, ($last[$row->vendor_id] ?? 0) + 2);
             }
             $delay = $notBefore - microtime(true);
-            if ($delay > 0) {
+            // Limit time, not the number of products. Allow in-flight checks
+            // and restock confirmation to finish before the outer watchdog.
+            if($scheduled && $meter->elapsed()+max(0,$delay)*1000>=45000)$draining=true;
+            if (!$draining && $delay > 0) {
                 usleep((int) ($delay * 1_000_000));
+            }
+            if($scheduled){
+                $elapsed=$meter->elapsed();
+                if($draining || $elapsed>=45000){
+                    $draining=true;
+                    foreach($wave as $row){
+                        $meter->defer((int)$row->vendor_id);
+                        ++$stats['deferred'];
+                    }
+                    continue;
+                }
+                $end=microtime(true)+max(0,80-$elapsed/1000);
+                foreach($wave as $row)$row->roundEnd=$end;
             }
             foreach (self::wave($wave, $batch) as $result) {
                 if (!empty($result['skipped'])) {

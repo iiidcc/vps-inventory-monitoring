@@ -13,6 +13,7 @@ final class RunMeter
         'expected'=>0,'checked'=>0,'skipped'=>0,'available'=>0,'sold'=>0,'unknown'=>0,
         'screened'=>0,'cart_products'=>0,'requests'=>0,'catalog_requests'=>0,'cart_requests'=>0,
         'redirects'=>0,'retries'=>0,'confirmations'=>0,'errors'=>0,
+        'watch_total'=>0,'watch_done'=>0,'deferred'=>0,
     ];
     private array $vendors=[];
     private array $times=[];
@@ -30,7 +31,7 @@ final class RunMeter
         return (int)round((hrtime(true)-$this->start)/1e6);
     }
 
-    public function expect(object $vendor):void
+    private function register(object $vendor):void
     {
         $id=(int)$vendor->id;
         if(!isset($this->vendors[$id])){
@@ -38,7 +39,29 @@ final class RunMeter
             $this->vendors[$id]=['id'=>$id,'name'=>mb_substr($name!==''?$name:'商家 #'.$id,0,250)]+self::ZERO;
             $this->times[$id]=[];
         }
-        ++$this->vendors[$id]['expected'];
+    }
+
+    public function expect(object $vendor):void
+    {
+        $this->register($vendor);
+        ++$this->vendors[(int)$vendor->id]['expected'];
+    }
+
+    public function watch(object $vendor):void
+    {
+        $this->register($vendor);
+        ++$this->vendors[(int)$vendor->id]['watch_total'];
+    }
+
+    public function defer(int $vendor):void
+    {
+        --$this->vendors[$vendor]['expected'];
+        ++$this->vendors[$vendor]['deferred'];
+    }
+
+    public function watched(int $vendor):void
+    {
+        ++$this->vendors[$vendor]['watch_done'];
     }
 
     // Only scheduled runs may learn host preference. No inherited inventory or URLs.

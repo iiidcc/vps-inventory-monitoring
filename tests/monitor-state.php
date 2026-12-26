@@ -20,6 +20,7 @@ final class Fixtures
     public static int $parallelism = 1, $peak = 0, $pacing = 0;
     public static bool $abortWave = false, $tiers=false;
     public static array $proof=[];
+    public static int $clockOffsetNs = 0;
 
     public static function assert(bool $ok, string $detail): void
     {
@@ -30,6 +31,11 @@ final class Fixtures
     }
 }
 
+function hrtime(bool $as_number = false): int|array
+{
+    $ns = \hrtime(true) + Fixtures::$clockOffsetNs;
+    return $as_number ? $ns : [intdiv($ns, 1_000_000_000), $ns % 1_000_000_000];
+}
 function gethostbynamel(string $host): array { return Fixtures::$addresses; }
 function resource_path(string $path): string { return dirname(__DIR__).'/resources/'.$path; }
 function config(string $key, mixed $default = null): mixed
@@ -406,16 +412,20 @@ foreach([101=>1,102=>0,103=>1,104=>0,105=>null] as $id=>$old){
 Fixtures::$proof=[101=>$start,102=>$start,103=>$start,104=>$start];
 $feed=[200,json_encode(['schema_version'=>1,'offers'=>$offers])];
 $prior=count(Fixtures::$requests);
-Fixtures::$responses=[$feed,$yes,$no,$yes,$no];
+$remaining=static function()use($yes,$no){
+    return str_ends_with(end(Fixtures::$requests),'pid=105')?$yes[1]:$no[1];
+};
+Fixtures::$responses=[$feed,$yes,$no,[200,$remaining],[200,$remaining],[200,$remaining]];
 $meter=new RunMeter();
 $out=Monitor::sweep(false,$meter);
 $s=$meter->snapshot();
-Fixtures::assert($s['requests']===5 && $s['catalog_requests']===1 && $s['cart_requests']===4,'catalog and cart actual attempts');
-Fixtures::assert($s['saved']===1 && $s['screened']===2 && $s['cart_products']===3 && $s['confirmations']===1,'conservative estimate and second check');
+Fixtures::assert($s['requests']===6 && $s['catalog_requests']===1 && $s['cart_requests']===5,'catalog and cart actual attempts');
+Fixtures::assert($s['saved']===0 && $s['screened']===1 && $s['cart_products']===4 && $s['confirmations']===1,'conservative estimate and second check');
+Fixtures::assert($s['watch_total']===2 && $s['watch_done']===1,'failed confirmation is not a completed patrol');
 Fixtures::assert($s['unknown']===1 && $s['checked']===5 && $s['errors']===0,'semantic failure is not a transport error');
-Fixtures::assert($out['screened']===2&&$out['cart_products']===3&&$out['catalog_requests']===1,'screen and confirm');
-Fixtures::assert($out['changed']===1&&$out['missing']===1&&$out['unconfirmed']===1,'no assumption for absent or new');
-Fixtures::assert(count(Fixtures::$requests)===$prior+5&&count($tables['checks'])===5,'one feed, three carts, one restock repeat');
+Fixtures::assert($out['screened']===1&&$out['cart_products']===4&&$out['catalog_requests']===1,'screen and confirm');
+Fixtures::assert($out['direct']===2&&$out['changed']===0&&$out['missing']===1&&$out['unconfirmed']===1,'only available and unknown products use feed');
+Fixtures::assert(count(Fixtures::$requests)===$prior+6&&count($tables['checks'])===5,'one feed, four carts, one restock repeat');
 Fixtures::assert($tables['products'][102]['stock']===0&&$tables['products'][102]['failures']===1,'conflicting repeat does not set available');
 Fixtures::assert($tables['products'][103]['stock']===0&&$tables['products'][105]['stock']===1,'absent and first reading from cart');
 Fixtures::assert(count($tables['events'])===1&&$tables['events'][0]['product_id']===103,'no event from catalogue');
@@ -450,9 +460,10 @@ $meter->learn([$fixture],time());
 Fixtures::assert($meter->prefer81(5)&&!$meter->prefer81(6),'scoped fallback');
 $tables['products'][101]['stock']=0;
 $tables['products'][101]['next_at']=null;
+// A scheduled sold-out item uses its original PID, even on a healthy alias.
 Fixtures::$responses=[$no];
 $out=Monitor::sweep(false,$meter);
-Fixtures::assert($out['sold']===1&&$out['catalog_requests']===0&&$out['cart_products']===1&&str_starts_with(end(Fixtures::$requests),'https://bwh81.net/'),'single sold direct via healthy alias');
+Fixtures::assert($out['sold']===1&&$out['catalog_requests']===0&&$out['cart_products']===1&&end(Fixtures::$requests)==='https://bwh81.net/cart.php?a=add&pid=101','single sold item uses healthy alias, no directory');
 Fixtures::assert(str_starts_with($tables['products'][101]['vurl'],'https://bwh88.net/'),'original URL untouched');
 Fixtures::$responses=[[0,''],$no];
 Monitor::sweep(true,$meter);
@@ -462,4 +473,97 @@ $meter=new RunMeter();
 Monitor::sweep(true,$meter);
 $m=$meter->snapshot();
 Fixtures::assert($m['requests']===0 && $m['avg_ms']===null && $m['checked']===1,'no transfer means no HTTP or fake zero latency');
+
+// Only definitive evidence at the original BWH cart can retire a promotion.
+// Preview mode must never write a new stock value, retry time, check or event.
+Fixtures::$addresses=['8.8.8.8'];
+$tables['vendors'][5]['retries']=0;
+$tables['products'][101]['stock']=1;
+$hidden=static fn(string $pid)=>[200,str_replace('</form>','<input type="hidden" name="pid" value="'.$pid.'"></form>',$yes[1])];
+$before=$tables;
+foreach([
+    [[404,''],0],[[410,'Gone'],0],
+    [[302,'','https://bwh81.net/cart.php?a=add&pid=999'],0],
+    [[302,'','https://unrelated.example.com/cart.php?a=add&pid=999'],null],
+    [[403,$yes[1]],null],[[429,$no[1]],null],[[0,''],null],
+    [$hidden('999'),0],[$hidden('101'),1],
+] as [$response,$expected]){
+    $prior=count(Fixtures::$requests);
+    Fixtures::$responses=[$response];
+    Fixtures::assert(Monitor::run(101,true)['stock']===$expected,'original PID evidence: HTTP '.$response[0]);
+    Fixtures::assert(array_slice(Fixtures::$requests,$prior)===[$before['products'][101]['vurl']],
+        'never follow a redirect to a replacement plan');
+}
+Fixtures::assert($tables===$before,'preview evidence does not change stored stock');
+
+// Eleven promotional PIDs, including custom rules and a PID absent from the
+// public feed. A regular interval in the future must not suppress patrol.
+Fixtures::$proof=[];
+$tables['products']=$tables['checks']=$tables['events']=[];
+$now=time();
+$watchItem=static function(int $id,int $age=90)use($now):array{
+    $checked=date('Y-m-d H:i:s',$now-$age);
+    return ['id'=>$id,'pid'=>(string)$id,'vendor_id'=>5,
+        'monitor'=>1,'enabled'=>1,'stock'=>0,'failures'=>0,'buy'=>'','rule_json'=>'{}',
+        'vurl'=>"https://bwh88.net/cart.php?a=add&pid=$id",'checked_at'=>$checked,
+        'last_success_at'=>$checked,'next_at'=>date('Y-m-d H:i:s',$now-$age+600)];
+};
+foreach(range(111,101) as $id)$tables['products'][$id]=$watchItem($id);
+$tables['products'][103]=['rule_json'=>'{"custom":true}']+$watchItem(103,300);
+$tables['products'][107]=$watchItem(107,180);
+$tables['products'][109]=$watchItem(109,180);
+$tables['products'][112]=['stock'=>1]+$watchItem(112);
+$tables['products'][113]=['stock'=>null]+$watchItem(113);
+$before=$tables['products'];
+$prior=count(Fixtures::$requests);
+// The oldest promotion restocks. Budget expires during its second check.
+Fixtures::$responses=[$yes,[200,static function()use($yes){
+    Fixtures::$clockOffsetNs+=46_000_000_000;
+    return $yes[1];
+}]];
+$meter=new RunMeter();
+$out=Monitor::sweep(false,$meter);
+$m=$meter->snapshot();
+$cart=$before[103]['vurl'];
+Fixtures::assert(array_slice(Fixtures::$requests,$prior)===[$cart,$cart]
+    && $m['confirmations']===1 && !$m['catalog_requests'],'double-check the oldest sold-out PID directly');
+Fixtures::assert($m['watch_total']===11 && $m['watch_done']===1 && $m['vendors'][0]['watch_total']===11
+    && $m['vendors'][0]['watch_done']===1,'promotion patrol counts all sold-out plans and confirmed results only');
+Fixtures::assert($m['checked']===1 && $m['expected']===1 && $m['deferred']===10 && !$m['skipped']
+    && !$m['unknown'] && !$out['skipped'] && $m['vendors'][0]['deferred']===10,'deferred work is not failed or skipped');
+Fixtures::assert($tables['products'][103]['stock']===1 && array_column($tables['checks'],'product_id')===[103]
+    && array_column($tables['events'],'product_id')===[103],'only a confirmed cart creates a restock event');
+unset($before[103]);
+Fixtures::assert(array_diff_key($tables['products'],[103=>true])===$before && !MockLock::$held,
+    'deferred and non-due ordinary items stay untouched and all locks are released');
+
+// A new meter has a fresh budget. Check time wins over ID, then ties use
+// ascending ID. The available plan and the unknown plan are not yet due.
+$prior=count(Fixtures::$requests);
+$order=[107,109,101,102,104,105,106,108,110,111];
+$urls=array_map(static fn(int $id)=>$before[$id]['vurl'],$order);
+Fixtures::$responses=array_fill(0,count($order),$no);
+$meter=new RunMeter();
+Monitor::sweep(false,$meter);
+$m=$meter->snapshot();
+Fixtures::assert(array_slice(Fixtures::$requests,$prior)===$urls && $m['checked']===10 && $m['expected']===10
+    && $m['watch_done']===10 && !$m['deferred'] && !$m['catalog_requests']
+    && array_column($tables['checks'],'product_id')===[103,...$order],'oldest first, ties by ID, no fixed batch limit');
+
+// A blocked page is not a confirmed patrol. A failed PID waits for backoff
+// without touching its last known stock or being counted as budget deferral.
+$tables['products']=[106=>$watchItem(106)];
+Fixtures::$responses=[[429,'Too Many Requests']];
+$meter=new RunMeter();
+Monitor::sweep(false,$meter);
+$m=$meter->snapshot();
+Fixtures::assert($m['unknown']===1 && !$m['watch_done'] && $tables['products'][106]['stock']===0
+    && $tables['products'][106]['failures']===1,'transient error preserves last trusted stock');
+$before=$tables;
+$prior=count(Fixtures::$requests);
+$meter=new RunMeter();
+Monitor::sweep(false,$meter);
+$m=$meter->snapshot();
+Fixtures::assert(count(Fixtures::$requests)===$prior && $tables===$before && !$m['expected']
+    && !$m['deferred'] && !$m['watch_done'],'scheduled patrol honors error backoff');
 echo 'monitor-state OK / ' . Fixtures::$count . " assertions / network=0 / writes=in-memory / notifications=0\n";

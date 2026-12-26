@@ -24,7 +24,7 @@ $cart = '<h1>Product Configuration</h1><form action="cart.php?a=confproduct&i=0"
     . '<select name="billingcycle"><option>Annually</option></select></form>';
 $no = '<h2>Out of Stock</h2>';
 foreach ([
-    [$cart, 1], [$no, 0], [$cart . $no, null],
+    [$cart, 1], [$no, 0], [$cart . $no, 0],
     ['We are currently out of stock on this plan.', 0],
     ['<div class="errorbox"><b>SOLD OUT!</b></div>', 0],
     ['<title>Just a moment...</title>' . $cart, null],
@@ -32,7 +32,10 @@ foreach ([
     ['<!--' . $cart . '--> Login', null],
     ['<script>' . $no . '</script>' . $cart, 1],
     ['<div hidden>' . $cart . '</div>', null],
-    ['<p>Out of Stock information</p>', null],
+    ['<p>This item is currently out of stock</p>', 0],
+    ['<h1>Product Configuration</h1><form action="cart.php?a=confproduct"><button type="submit">Continue</button></form>',1],
+    ['<h1>Product Configuration</h1><form action="cart.php?a=confproduct"><button disabled>Continue</button></form>',null],
+    ['<h1>Product not found</h1>',0],
     ['<h2>VPS Catalogue</h2>', null], ['', null],
     [str_replace('billingcycle', 'unrelated', $cart), null],
     [str_replace('select name', 'select disabled name', $cart), null],

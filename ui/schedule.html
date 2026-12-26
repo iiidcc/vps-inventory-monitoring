@@ -16,12 +16,13 @@
       <div><dt>上次到期套餐</dt><dd>{{clock.due==null?'—':clock.due+' 个套餐'}}</dd></div>
       <div><dt>最近一轮自动检测</dt><dd>{{clock.last||'暂无'}}</dd></div>
     </dl>
-    <p>每分钟只检查到期的套餐。调整间隔后，下一轮就会使用新设置。
+    <p>按级别监控时，每分钟优先巡检搬瓦工缺货套餐，直接查原编号的购买页。上轮没查完的优先。
       <button type="button" class="text" @click="go('runs')">查看运行看板 →</button>
     </p>
     <details class="clockSetup" :open="clock.status==='waiting'">
       <summary>如何接入宝塔？<span>只需设置一次</span></summary>
       <div v-if="!clock.installed" class="clockWarn">项目根目录缺少 inventory-worker.php，请先补齐安装文件。</div>
+      <div v-else-if="clockMode==='once' && clock.cron_installed===false" class="clockWarn">项目根目录缺少 inventory-cron.sh，请先补齐安装文件。</div>
       <div v-else-if="!clockBoot" class="clockWarn">无法生成适合当前目录的 Linux 脚本。请核对安装路径。</div>
       <template v-else>
         <p class="clockWarn" v-if="clock.status!=='waiting'">如已有库存任务，请勿重复添加。更换接入方式前，先停用旧任务。</p>
@@ -30,8 +31,9 @@
           <button type="button" :aria-pressed="clockMode==='daemon'" @click="clockMode='daemon'">进程守护</button>
         </div>
         <ol v-if="clockMode==='once'">
-          <li>在宝塔的「计划任务」中添加任务，类型选「Shell 脚本」。</li>
-          <li>名称填「库存监控」，选择网站运行用户（通常为 www），执行周期选每 1 分钟。</li>
+          <li>在宝塔「计划任务」里编辑原来的库存任务。还没有才添加，类型选「Shell 脚本」。</li>
+          <li>名称填「库存监控」，执行用户选网站运行用户（通常为 www）。</li>
+          <li>执行周期选「N 分钟」，填 1，勾选「开启进程锁」。不要选「N 秒」。</li>
           <li>将下方内容复制到「脚本内容」，保存。稍等一两分钟，查看上方运行状态。</li>
         </ol>
         <template v-else>

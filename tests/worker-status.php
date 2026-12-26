@@ -39,12 +39,16 @@ check(sample(1801,'running')['status']==='late');
 check(sample(-100,'paused')['status']==='unknown');
 check(sample(60,'unexpected')['status']==='unknown');
 check(sample(60,'idle','other')['source']===null);
-$paths=WorkerStatus::setup('/srv/stock tracker','86',true);
-check($paths['once']==="/www/server/php/86/bin/php '/srv/stock tracker/inventory-worker.php' --once");
+$paths=WorkerStatus::setup('/srv/stock tracker','86',true,true);
+check($paths['once']==="/bin/bash '/srv/stock tracker/inventory-cron.sh' /www/server/php/86/bin/php");
 check(str_ends_with($paths['daemon'],' --daemon'));
 check(str_ends_with($paths['discover'],' stock:discover --no-interaction'));
-check(WorkerStatus::setup('/srv/site','84',false)['once']===null);
+check(WorkerStatus::setup('/srv/site','84',false,true)['once']===null);
+$partial=WorkerStatus::setup('/srv/site','84',true,false);
+check($partial['once']===null && !$partial['cron_installed'] && $partial['daemon']!==null);
 foreach (["/bad\n",'/aaa;foo',"/srv/'",'relative','/srv/$(x)'] as $bad) {
-    check(WorkerStatus::setup($bad,'86',true)['daemon']===null);
+    $unsafe=WorkerStatus::setup($bad,'86',true,true);
+    check($unsafe['daemon']===null && $unsafe['once']===null);
 }
+check(WorkerStatus::setup('/srv/site','86; echo',true,true)['once']===null);
 echo "Worker status: {$n} checks passed\n";

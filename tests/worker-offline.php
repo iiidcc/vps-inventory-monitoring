@@ -24,10 +24,11 @@ final class Portal
 final class RunBacklog
 {
     public static int $due = 0;
+    public static bool $patrol = false;
     public static function snapshot(bool $details): array
     {
         if ($details || self::$due < 0) throw new \RuntimeException('private snapshot');
-        return ['due'=>self::$due, 'enabled'=>5];
+        return ['due'=>self::$due, 'enabled'=>5, 'patrol'=>self::$patrol];
     }
 }
 final class Alerts
@@ -183,6 +184,10 @@ check($run('daemon') === 0 && WorkerDB::beat('daemon', 'checked', 0), 'respect a
 Alerts::$ready = $clock;
 $clock += 60;
 check($run('once') === 0 && WorkerDB::beat('once', 'idle', 0) && count($kernel->calls) === 5, 'baseline already ready');
+RunBacklog::$patrol = true;
+$clock += 60;
+check($run('once') === 0 && WorkerDB::beat('once', 'checked', 0) && count($kernel->calls) === 6, 'watch even without due carts');
+check($run('daemon') === 0 && count($kernel->calls) === 6, 'no duplicate patrol on another launcher');
 foreach ($kernel->calls as [$name, $args, $locked, $row]) {
     check($name === 'stock:tick' && $args === ['--no-interaction'=>true] && $locked
         && json_decode($row->stats, true)['state'] === 'running', 'only inventory, under lock');

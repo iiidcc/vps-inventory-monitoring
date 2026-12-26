@@ -105,5 +105,12 @@ $q=RunBacklog::snapshot();
 check($q['due']===100&&$q['overdue']===100&&$q['oldest_sec']===160);
 check(array_column($q['items'],'id')===range(100,81));
 check(QueueQuery::$queries===2);
+QueueQuery::$rows=[product(1,5,['adapter'=>'bwh','stock'=>1]),product(2,1,['adapter'=>'bwh','p.monitor'=>0])];
+check(empty(RunBacklog::snapshot(false)['patrol']));
+QueueQuery::$rows[]=product(3,5,['adapter'=>'bwh']);
+$q=RunBacklog::snapshot(false);
+check($q['due']===0 && !empty($q['patrol']));
+Portal::$cfg['tier_enabled']=0;
+check(empty(RunBacklog::snapshot(false)['patrol']));
 echo 'run-backlog OK / '.Portal::$n.' assertions / network=0 / writes=0 / notifications=0',PHP_EOL;
 

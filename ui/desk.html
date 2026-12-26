@@ -222,6 +222,8 @@
               <div class="runPair">
                 <article class="panel runSection">
                   <div class="runSub"><h2>套餐检测</h2><span>{{runCurrent.checked}} / {{runCurrent.expected}} 个</span></div>
+                  <p v-if="runCurrent.watch_total" class="runNote">缺货巡检：已从购买页核实 {{runCurrent.watch_done}} / {{runCurrent.watch_total}} 个。未确认的保留原库存。</p>
+                  <p v-if="runCurrent.deferred" class="runNote">本轮有 {{runCurrent.deferred}} 个套餐等待复核，保留原库存，下一轮继续。</p>
                   <div class="runPass">
                     <div class="runDonut" :style="{'--percent':runRatio(runCurrent.screened,runCurrent.checked)+'%'}">
                       <div><b>{{runCurrent.checked?runRatio(runCurrent.screened,runCurrent.checked).toFixed(1)+'%':'—'}}</b><small>免查比例</small></div>
@@ -304,7 +306,7 @@
                   <tbody><tr v-for="r in runRows" :key="r.id" :class="{runFocus:r.id===runCurrent.id}">
                     <td>#{{r.id}} · {{runMode(r)}}<small>{{date(r.started_at)}}</small></td>
                     <td><span class="pill" :class="r.status==='success'?'yes':r.status==='running'?'no':'warn'">{{runState(r)}}</span></td>
-                    <td>{{runDuration(r.elapsed_ms)}}</td><td>{{r.checked}} / {{r.expected}}</td><td>{{r.requests}}</td>
+                    <td>{{runDuration(r.elapsed_ms)}}</td><td>{{r.checked}} / {{r.expected}}<small v-if="r.watch_total">缺货巡检 {{r.watch_done}} / {{r.watch_total}}</small></td><td>{{r.requests}}</td>
                     <td :class="{runIssue:r.saved<0}">{{runCount(r.saved)}}</td><td>{{r.backlog_before??'—'}} → {{r.backlog_after??'—'}}</td>
                     <td>{{runDuration(r.avg_ms)}}</td>
                     <td><button class="text" :aria-label="'查看第 '+r.id+' 轮详情'" @click="runSelect(r,true)">{{r.id===runCurrent.id?'当前轮次':'查看详情'}}</button></td>

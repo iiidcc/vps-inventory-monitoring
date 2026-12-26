@@ -73,9 +73,10 @@ final class InventoryWorker
                 $state = 'paused';
                 return 0;
             }
-            $due = RunBacklog::snapshot(false)['due'];
+            $queue = RunBacklog::snapshot(false);
+            $due = $queue['due'];
             // Mirror stock:tick's automatic initial baseline; never force a calibration.
-            if (!$due && !(Alerts::enabled() && Alerts::readySince() === null)) {
+            if (!$due && empty($queue['patrol']) && !(Alerts::enabled() && Alerts::readySince() === null)) {
                 $state = 'idle';
                 return 0;
             }

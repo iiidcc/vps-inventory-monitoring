@@ -29,7 +29,7 @@ final class RunBacklog
         $query = DB::table('products as p')->join('vendors as v', 'p.vendor_id', '=', 'v.id')
             ->whereNull('p.deleted_at')->where('p.enabled', 1)->where('p.monitor', 1)
             ->where('v.enabled', 1)->where('v.monitor', 1)
-            ->select(['p.id','p.stock','p.hot','p.failures','p.checked_at','p.next_at','v.interval_sec']);
+            ->select(['p.id','p.stock','p.hot','p.failures','p.checked_at','p.next_at','v.interval_sec','v.adapter']);
         if ($details) {
             $query->addSelect(['p.pid','v.name as vendor'])->selectRaw('SUBSTR(p.name,1,240) AS name');
         }
@@ -39,6 +39,10 @@ final class RunBacklog
             ($b['overdue_sec'] <=> $a['overdue_sec']) ?: ($a['id'] <=> $b['id']);
         foreach ($query->cursor() as $p) {
             ++$out['enabled'];
+            // Wake the feed check even with no due carts. Keep the cheap queue
+            // projection: the planner validates the actual product URL and rules.
+            if(!empty($cfg['tier_enabled']) && ($p->adapter??'')==='bwh'
+                && isset($p->stock) && (int)$p->stock===0) $out['patrol']=true;
             [$tier, , $due] = TierPolicy::timing($p, $cfg, (int)$p->interval_sec, isset($subscribed[$p->id]));
             if ($due > $now) {
                 continue;

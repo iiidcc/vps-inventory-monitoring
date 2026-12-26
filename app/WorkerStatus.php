@@ -18,7 +18,8 @@ final class WorkerStatus
         $last = DB::table('monitor_runs')->where('mode', 'scheduled')->orderByDesc('id')->value('started_at');
         $dir = base_path();
         $result = self::describe($row, $last, time()) + self::setup(
-            $dir, PHP_MAJOR_VERSION . PHP_MINOR_VERSION, is_file(base_path('inventory-worker.php'))
+            $dir, PHP_MAJOR_VERSION . PHP_MINOR_VERSION, is_file(base_path('inventory-worker.php')),
+            is_file(base_path('inventory-cron.sh'))
         );
 
         return response()->json($result)->header('Cache-Control', 'private, no-store');
@@ -53,7 +54,7 @@ final class WorkerStatus
     }
 
     // Display-only suggestions for the panel. No shell invocation or caller-supplied code.
-    public static function setup(string $dir, string $version, bool $installed): array
+    public static function setup(string $dir, string $version, bool $installed, bool $cronInstalled): array
     {
         $ok = preg_match('~^/[a-zA-Z0-9_./ -]+$~D', $dir)
             && preg_match('/^[0-9]{2,3}$/D', $version);
@@ -61,7 +62,8 @@ final class WorkerStatus
         $entry = $ok && $installed ? $php." '".$dir."/inventory-worker.php' " : null;
         return [
             'installed'=>$installed, 'dir'=>$ok ? $dir : null, 'php'=>$php,
-            'once'=>$entry ? $entry.'--once' : null,
+            'cron_installed'=>$cronInstalled,
+            'once'=>$entry && $cronInstalled ? "/bin/bash '".$dir."/inventory-cron.sh' ".$php : null,
             'daemon'=>$entry ? $entry.'--daemon' : null,
             'discover'=>$ok ? $php." '".$dir."/artisan' stock:discover --no-interaction" : null,
         ];
