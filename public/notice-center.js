@@ -69,11 +69,16 @@
   function previewForm(channels, fixed, expanded) {
     const channel = fixed || channels[0];
     return `<details class="nc-preview"${expanded?' open':''}><summary>消息预览</summary>
-      <small>只检查格式和预览文案，不保存、不入队、不发送。</small>
+      <small>这里只看消息样式和收件信息格式，不会发送，也不会更改提醒设置。</small>
       <div class="nc-fields">
         ${fixed?'':label('通知渠道', `<select name="previewChannel">${options(Object.fromEntries(channels.map(c=>[c.code,c.name])),channel.code)}</select>`)}
         ${label('提醒范围',`<select name="previewScope">${options({personal:'个人订阅提醒',site:'全站补货提醒'},personal(channel)?'personal':'site')}</select>`)}
-        ${label('事件',`<select name="previewKind">${options(kinds,'restock')}</select>`)}
+        <div class="nc-field" data-preview-kinds>
+          <span>预览内容（可多选）</span>
+          <div class="nc-checks" role="group" aria-label="预览内容">
+            ${Object.entries(kinds).map(([k,name])=>`<label class="nc-check"><input type="checkbox" name="previewKind" value="${k}" checked>${name}</label>`).join('')}
+          </div>
+        </div>
         ${label('套餐 ID（选填）','<input inputmode="numeric" maxlength="16" placeholder="留空使用示例套餐" name="previewProduct">')}
         ${label('临时收件信息（选填）','<input type="password" maxlength="254" autocomplete="new-password" placeholder="留空检查我的收件信息" name="previewTarget">')}
       </div>
@@ -93,7 +98,7 @@
       </div>
       <div class="panel nc-pane"><h2>投递策略</h2>
         <div class="nc-checks">${Object.entries(kinds).map(([k,n])=>`<label class="nc-check"><input type="checkbox" name="${k}"${checked(p[k])}>${n}提醒</label>`).join('')}</div>
-        <small>关闭补货提醒会同时停用两种范围的补货通知。降价只用于个人订阅提醒，还需符合订阅者设置的条件。</small>
+        <small>两项可同时开启。缺货变有货时只提醒补货；一直有货时，价格下降且符合个人订阅条件才提醒降价。关闭补货提醒也会停止全站补货提醒。</small>
         ${label('全局免打扰时段',`<input name="quiet" maxlength="11" value="${esc(p.quiet)}" placeholder="例如 23:00-07:00，留空关闭">`)}
         <div class="nc-fields">
           ${label('有效期（分钟）',`<input type="number" min="5" max="30" required name="lifetime" value="${esc(p.lifetime)}">`)}
@@ -263,10 +268,14 @@
         const result = await this.request(payload);
         if (this.life.signal.aborted) return;
         if (payload.action === 'preview') {
-          if (!result.simulation || typeof result.body !== 'string') throw Error('本次预览未生成消息，请检查配置。');
+          const selected = [payload.kind].flat(), previews = result.previews || [result];
+          if (!result.simulation || !Array.isArray(previews) || previews.length !== selected.length
+              || previews.some((item,i)=>typeof item?.body !== 'string' || (item.kind && item.kind !== selected[i]))) {
+            throw Error('未能生成所选预览，请刷新页面后重试。');
+          }
           const area = this.$('.nc-result');
-          area.innerHTML = `<p class="nc-tag good">预览结果 · 未发送</p><h3>${esc(result.title)}</h3>
-            <p class="nc-body">${esc(result.body)}</p>
+          area.innerHTML = `<p class="nc-tag good">预览结果 · 未发送</p>
+            ${previews.map(item=>`<h3>${esc(item.title)}</h3><p class="nc-body">${esc(item.body)}</p>`).join('')}
             <ul>${(result.checks || []).map(text=>`<li>${esc(text)}</li>`).join('')}</ul>`;
           area.scrollIntoView({block:'nearest'});
           return;
@@ -384,8 +393,8 @@
       if (!personal(c)) f.previewScope.value = 'site';
       f.previewScope.disabled = !personal(c);
       const site = f.previewScope.value === 'site';
-      if (site) f.previewKind.value = 'restock';
-      f.previewKind.disabled = site;
+      form.querySelector('[data-preview-kinds]').hidden = site;
+      for (const input of f.previewKind) input.disabled = site;
       f.previewTarget.closest('label').hidden = site;
       f.previewTarget.value = '';
       form.querySelector('[data-preview-hint]').textContent = site
@@ -411,8 +420,15 @@
         f.previewProduct.focus();
         return;
       }
+      const selected = f.previewScope.value === 'site' ? ['restock']
+        : Array.from(form.querySelectorAll('[name="previewKind"]:checked'), el=>el.value);
+      if (!selected.length) {
+        this.$('.nc-result').textContent = '请至少勾选一项要预览的提醒。';
+        f.previewKind[0].focus();
+        return;
+      }
       const payload = {action:'preview', channel:this.current?.code || f.previewChannel.value,
-        kind:f.previewKind.value, scope:f.previewScope.value,
+        kind:selected.length === 1 ? selected[0] : selected, scope:f.previewScope.value,
         ...(this.current?this.fields(form):{templates:this.templates(form)})};
       if (id) payload.product_id = Number(id);
       if (payload.scope === 'personal' && f.previewTarget.value) payload.target = f.previewTarget.value;

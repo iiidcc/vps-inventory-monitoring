@@ -453,7 +453,7 @@ final class Monitor
                 $entry = ['product_id' => $id, 'stock' => $stock, 'created_at' => $now];
                 DB::table('checks')->insert($entry + ['reason' => $result['reason'], 'duration_ms' => $duration]);
                 if ($stock === 1 && !empty($result['prices'])) {
-                    PriceWatch::record($product, $vendor, $result['prices'], $now, $batch);
+                    PriceWatch::record($product, $vendor, $result['prices'], $now, $batch, $delay);
                 }
                 if ($stock !== null && $old !== null && $stock !== $old) {
                     $event = $entry + ['old_stock' => $old];

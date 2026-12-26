@@ -1,0 +1,71 @@
+/* Layout and colours shared with the log manager via ops.css. */
+.row :is(h1,h2) { margin:0 }
+main p { margin:9px 0 0 }
+main .good, main .danger { word-break:normal; overflow-wrap:anywhere }
+.tag { display:inline-block; margin-left:8px; padding:3px 10px; border-radius:14px; color:var(--accent); background:var(--tint); font-size:13px; font-weight:500; vertical-align:middle }
+.failed { color:var(--bad); background:#fa748213 }
+.summary { display:grid; grid-template-columns:1.4fr 1.4fr 1fr 1fr; gap:12px; margin:18px 0 0 }
+dt { color:var(--mute); font-size:13px }
+dd { margin:3px 0 0; font-weight:600; line-height:1.4 }
+summary { cursor:pointer; margin-top:14px; color:var(--accent) }
+details ul { margin:8px 0; padding-left:20px; columns:2 }
+details li { break-inside:avoid }
+.switch, .time, .choice { display:flex; align-items:center; gap:8px }
+.switch { font-weight:650; font-size:16px; cursor:pointer; min-height:40px }
+.switch input[type=checkbox] { appearance:none; width:39px; height:23px; margin:0; border:1px solid var(--mute); border-radius:14px; background:var(--line); cursor:pointer }
+.switch input::before { content:""; width:15px; height:15px; margin:3px; display:block; border-radius:50%; background:var(--mute) }
+.switch input:checked { background:#3058e0; border-color:#3058e0 }
+.switch input:checked::before { background:#fff; transform:translateX(16px) }
+.time { flex-wrap:wrap }
+.time input[type=time] { width:126px; padding:6px 8px; margin:0; min-height:38px }
+table { margin-top:18px }
+table :is(th,td) { min-width:0; max-width:none; text-align:right; padding:13px 10px; font-size:14px; word-break:normal }
+thead th { font-weight:500; color:var(--mute); font-size:13px; white-space:nowrap; z-index:1 }
+table th:first-child { text-align:left; width:32% }
+tbody th { position:static; font-weight:600; background:none }
+tbody th small { display:block; margin-top:3px; font-weight:400; line-height:1.5 }
+table :is(th,td):last-child { text-align:center }
+table td { white-space:nowrap }
+table tr:hover { background:var(--bg) }
+table select { width:98px; min-height:38px; text-align:left; margin:0 0 0 auto; padding:6px 8px; cursor:pointer }
+table strong { color:var(--accent); font-weight:600 }
+.choice { min-height:40px; min-width:40px; justify-content:center; cursor:pointer }
+.choice input { cursor:pointer; width:18px; height:18px; margin:0 }
+.fine { font-size:13px }
+.controls { border-top:1px solid var(--line); padding-top:16px; margin-top:17px }
+.controls button { flex-shrink:0 }
+button.remove { background:#b02c41 }
+@media (min-width:851px) and (max-width:1060px) {
+    .layout { grid-template-columns:150px minmax(0,1fr); gap:18px; padding:0 14px }
+    article { padding:18px 14px }
+    table :is(th,td) { padding-inline:6px }
+}
+@media (max-width:960px) {
+    .summary { grid-template-columns:1fr 1fr }
+}
+@media (max-width:720px), (min-width:851px) and (max-width:905px) {
+    header { justify-content:space-between; font-size:13px }
+    header .brand { margin-right:2px; font-size:15px }
+    .summary { font-size:13px }
+    .time { gap:6px; font-size:13px }
+    .time input[type=time] { width:112px; min-width:0 }
+    table, tbody { display:block }
+    thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+    tbody tr { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px 12px; border-top:1px solid var(--line); padding:15px 0 }
+    tbody tr:last-child { border-bottom:1px solid var(--line) }
+    table :is(th,td) { text-align:left; border:none; padding:0; max-width:none; white-space:normal }
+    table th:first-child { grid-column:1/-1; width:100% }
+    table td:last-child { text-align:left }
+    table td::before { content:attr(data-label); display:block; color:var(--mute); font-size:12px; margin-bottom:2px }
+    table select { width:min(100%,126px); margin:0 }
+    .choice { justify-content:flex-start }
+    .choice input[type=checkbox] { width:21px; height:21px }
+    .controls button { width:100% }
+    .controls :is(label,small) { font-size:13px }
+    .fine { line-height:1.65 }
+    details ul { columns:1 }
+}
+@media (forced-colors:active) {
+    .switch input[type=checkbox] { appearance:auto }
+    .switch input::before { display:none }
+}

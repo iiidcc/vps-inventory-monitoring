@@ -8,6 +8,7 @@
     <nav>
       <a v-if="owner" class="extraLink" href="/manage"><v-icon name="Operation"/>扩展管理<v-icon name="ArrowRight"/></a>
       <a v-if="owner" class="extraLink" href="/manage/records"><v-icon name="Clock"/>日志管理<v-icon name="ArrowRight"/></a>
+      <a v-if="owner" class="extraLink" href="/manage/cleanup"><v-icon name="Delete"/>数据清理<v-icon name="ArrowRight"/></a>
       <a v-if="owner&&preview" class="extraLink" href="/manage/install"><v-icon name="Operation"/>安装向导<v-icon name="ArrowRight"/></a>
       <section v-for="group in menu" :key="group[0]">
         <div class="sectionName">{{group[0]}}</div>

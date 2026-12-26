@@ -13,8 +13,8 @@ return Application::configure(basePath:dirname(__DIR__))
     })->withExceptions(function(Exceptions $e){
         $e->shouldRenderJsonWhen(fn(Request $req,$ex)=>$req->is('api/*')||$req->expectsJson());
     })->withSchedule(function(Schedule $schedule){
-        $schedule->command('stock:tick')->everyMinute()->withoutOverlapping(30);
+        $schedule->command('stock:tick')->everyMinute()->withoutOverlapping(30)
+            ->onSuccess(static function(){ \App\Cleanup::tick(); });
         $schedule->command('stock:deliver')->everyMinute()->withoutOverlapping(15);
-        $schedule->command('stock:prune')->dailyAt('03:38')->withoutOverlapping(60);
         $schedule->command('stock:discover')->hourlyAt(19)->withoutOverlapping(90);
     })->create();

@@ -37,6 +37,11 @@ final class Alerts
     public static function enabled(): bool { return config('app.alerts_enabled'); }
     public static function readySince(): ?int { return self::$ready; }
 }
+final class Cleanup
+{
+    public static int $calls = 0;
+    public static function tick(): array { ++self::$calls; return ['status'=>'idle']; }
+}
 final class WorkerDB
 {
     public static string $database = 'inventory_lab';
@@ -142,13 +147,16 @@ WorkerDB::$held = null;
 
 Portal::$enabled = false;
 check($run('existing') === 0 && WorkerDB::beat('existing', 'paused', 0), 'paused heartbeat');
+check(Cleanup::$calls === 0, 'cleanup calls after paused heartbeat');
 $clock += 60;
 Portal::$enabled = true;
 RunBacklog::$due = 0;
 check($run('once') === 0 && WorkerDB::beat('once', 'idle', 0) && !$kernel->calls, 'idle heartbeat');
+check(Cleanup::$calls === 1, 'cleanup calls after idle heartbeat');
 $clock += 60;
 RunBacklog::$due = 2;
 check($run('daemon') === 0 && WorkerDB::beat('daemon', 'checked', 2) && !WorkerDB::$held, 'normal tick');
+check(Cleanup::$calls === 2, 'cleanup calls after normal tick');
 check(WorkerDB::$writes[2]->finished_at === null &&
     json_decode(WorkerDB::$writes[2]->stats, true) === ['source'=>'daemon', 'state'=>'running', 'due'=>2],
     'recorded running before completion');
@@ -159,6 +167,7 @@ check($run('once') === 0 && $run('existing') === 0 && count($kernel->calls) === 
 $kernel->status = 7;
 check($run('existing') === 7 && WorkerDB::beat('existing', 'failed', 2) && !WorkerDB::$held, 'preserve exit code');
 check($run('daemon') === 0 && count($kernel->calls) === 2, 'failed minute is consumed');
+check(Cleanup::$calls === 2, 'cleanup calls after failed minute is consumed');
 $clock += 60;
 $kernel->status = -1;
 check($run('once') === 1 && WorkerDB::beat('once', 'failed', 2) && !WorkerDB::$held, 'exception closes heartbeat');

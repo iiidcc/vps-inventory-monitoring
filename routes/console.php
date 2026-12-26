@@ -31,13 +31,10 @@ Artisan::command('stock:deliver',function(){
     })));
 })->purpose('Deliver eligible queued events in production; hard disabled on staging.');
 Artisan::command('stock:prune',function(){
-    $this->info(json_encode(App\Jobs::record('retention',function(){
-        $days=App\Records::retention();
-        return ['expired_codes'=>DB::table('guest_challenges')->where('expires_at','<=',now())->delete(),
-            'expired_checks'=>App\Records::expired('checks',$days)->delete(),
-            'expired_devices'=>App\Records::expired('devices',$days)->delete()];
-    })));
-})->purpose('Expire obsolete checks and device metadata, never subscriptions or events.');
+    $result=App\Cleanup::tick();
+    $this->info(json_encode(['status'=>$result['status'],'removed'=>$result['removed']??0]));
+    return $result['status']==='failed'?1:0;
+})->purpose('Process at most one scheduled cleanup batch after inventory.');
 require __DIR__.'/release.php';
 Artisan::command('stock:guest-install',function(){
     App\GuestSchema::install();

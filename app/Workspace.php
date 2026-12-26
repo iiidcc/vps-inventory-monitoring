@@ -9,7 +9,7 @@ final class Workspace{
     public const DICT=['category'=>'产品分类','region'=>'国家 / 地区','place'=>'机房','route'=>'线路','tag'=>'标签','architecture'=>'架构'];
     private const PERSONAL=['preferences'=>'订阅偏好','sessions'=>'登录与设备','recover'=>'密码恢复'];
     private const MANAGEMENT=['reports'=>'运营统计','groups'=>'角色和用户组','catalog'=>'分类与机房','pricing'=>'多周期价格','affiliate'=>'批量推广链接','import'=>'Excel 表格','channels'=>'通知中心','sessions'=>'登录日志','system'=>'运行与版本'];
-    private const ROUTE=['subscription'=>'preferences','recovery'=>'recover','revoke'=>'sessions','group'=>'groups','assign'=>'groups','dropgroup'=>'groups','dictionary'=>'catalog','dropdict'=>'catalog','metadata'=>'pricing','aff_preview'=>'affiliate','aff_apply'=>'affiliate','xlsx'=>'import','xlsx_apply'=>'import','preview_notice'=>'channels','prune'=>'system','queue_update'=>'system','cancel_update'=>'system'];
+    private const ROUTE=['subscription'=>'preferences','recovery'=>'recover','revoke'=>'sessions','group'=>'groups','assign'=>'groups','dropgroup'=>'groups','dictionary'=>'catalog','dropdict'=>'catalog','metadata'=>'pricing','aff_preview'=>'affiliate','aff_apply'=>'affiliate','xlsx'=>'import','xlsx_apply'=>'import','preview_notice'=>'channels','queue_update'=>'system','cancel_update'=>'system'];
     private static function check($flag,string $msg='请核对填写的内容'):void{if(!$flag)throw new Bad($msg);}
     private static function text(Request $r,string $k,int $max=120):string{
         $v=$r->input($k)??'';self::check(is_string($v)&&mb_strlen($v)<=$max&&!preg_match('/[\x00-\x1f\x7f]/u',$v),'字段过长或格式错误');return trim($v);
@@ -194,13 +194,6 @@ final class Workspace{
                     'digest'=>$offer['sha256'],'from'=>$offer['from'],'version'=>$offer['version'],'expires'=>time()+1800
                 ],JSON_THROW_ON_ERROR)]);
                 return ['info'=>'已提交升级申请，30 分钟内需由维护端复核。尚未替换文件。'];
-            case 'prune':
-                $days=$r->integer('days');
-                self::check(in_array($days,[30,60,90,180,365],true),'保留天数无效');
-                $limit=now()->subDays($days);
-                $n=DB::table('checks')->where('created_at','<',$limit)->delete();
-                $n+=DB::table('devices')->where('last_seen','<',$limit)->delete();
-                return ['info'=>"已清理 $n 条过期检测与设备记录，未触及账号、订阅和库存事件。"];
             default: throw new Bad('未知操作');
         }
         return ['info'=>'已保存'];

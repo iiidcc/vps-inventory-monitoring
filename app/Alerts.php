@@ -192,11 +192,22 @@ final class Alerts
         return ($text === '' ? '套餐状态更新' : $text) . "\n购买：" . $base . '/go/' . $id;
     }
 
-    private function accepts(object $before, object $vendor): bool
+    private function accepts(object $before, object $vendor, int $priceInterval = 0): bool
     {
-        return !$this->initial && !$this->closed && self::enabled() && !empty($before->notify)
-            && !empty($vendor->notify) && strtotime((string) ($before->last_success_at ?? '')) >= $this->baseline
-            && !Monitor::stale($before, (int) $vendor->interval_sec);
+        $last = strtotime((string) ($before->last_success_at ?? ''));
+        if ($this->initial || $this->closed || !self::enabled() || empty($before->notify)
+            || empty($vendor->notify) || $last === false || $last < $this->baseline) {
+            return false;
+        }
+        if (!Monitor::stale($before, (int) $vendor->interval_sec)) {
+            return true;
+        }
+        // A normal in-stock price check may run less often than the vendor
+        // interval. Allow only its due round plus two minutes for scheduler lag.
+        $age = time() - $last;
+        return $priceInterval >= 60 && $priceInterval <= 86400 && empty($before->failures)
+            && ($before->checked_at ?? null) === $before->last_success_at
+            && $age >= $priceInterval && $age <= $priceInterval + 120;
     }
 
     public function restocked(int $event, object $before, object $vendor): void
@@ -206,9 +217,12 @@ final class Alerts
         }
     }
 
-    public function priceChanged(object $change, object $before, object $vendor): void
+    public function priceChanged(object $change, object $before, object $vendor, int $priceInterval = 0): void
     {
-        if ($change->id > $this->priceFloor && $this->accepts($before, $vendor)) {
+        // Monitor records prices only on confirmed stock. A restock sets the
+        // new price baseline, but must not also send a price-drop alert.
+        if ($change->id > $this->priceFloor && (string) ($before->stock ?? '') === '1'
+            && $this->accepts($before, $vendor, $priceInterval)) {
             Delivery::enqueue('price', $change->id, (int) $before->id, $change);
         }
     }

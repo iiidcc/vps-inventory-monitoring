@@ -32,4 +32,5 @@ Route::post('/api/act',[Actions::class,'handle'])->middleware('throttle:100,1');
 Route::match(['get','post'],'/manage/install',[App\InstallerPreview::class,'show'])->middleware('throttle:40,1');
 Route::post('/api/inbox',[App\Inbox::class,'mark'])->middleware('throttle:60,1');
 Route::match(['get','post'],'/manage/records',[App\Records::class,'screen'])->middleware('throttle:60,1');
+Route::match(['get','post'],'/manage/cleanup',[App\CleanupPage::class,'screen'])->middleware('throttle:15,1');
 require __DIR__.'/notice.php';

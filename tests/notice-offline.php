@@ -139,6 +139,14 @@ foreach (array_keys(NoticeConfig::NAMES) as $code) {
         $sample = $preview->invoke(null, ['channel' => $code, 'scope' => 'personal', 'kind' => 'price'], (object) ['profile' => 'active']);
         $check($sample['personal_ready'] && str_contains(implode(' ', $sample['checks']), '个人订阅提醒'),
             $code . ' personal price preview scope');
+        $dual = $preview->invoke(null, [
+            'channel' => $code, 'scope' => 'personal', 'kind' => ['restock', 'price'], 'product_id' => 6,
+            'templates' => ['restock' => '已补货', 'price' => '{old_price} 降至 {price}'],
+        ], (object) ['profile' => 'active']);
+        $check($dual['simulation'] && $dual['personal_ready'] && array_column($dual['previews'], 'kind') === ['restock', 'price']
+            && str_starts_with($dual['previews'][0]['body'], '已补货') && str_ends_with($dual['previews'][0]['body'], '/go/6')
+            && str_starts_with($dual['previews'][1]['body'], '129.00 降至 99.00') && str_ends_with($dual['previews'][1]['body'], '/go/6')
+            && !str_contains(json_encode($dual), $key), $code . ' dual personal preview');
     }
 }
 $sample = $preview->invoke(null, ['channel' => 'email', 'scope' => 'site', 'clear' => ['site_email']], (object) ['profile' => 'active']);
@@ -150,6 +158,12 @@ $sample = $preview->invoke(null, ['channel' => 'email', 'target' => 'once@exampl
 $check($sample['personal_ready'] && !str_contains(json_encode($sample), 'once@')
     && str_contains($sample['body'], '129.00 降至 99.00'), 'one-time preview');
 $bad(fn () => $preview->invoke(null, ['channel' => 'wecom', 'kind' => 'price'], (object) ['profile' => '']));
+foreach ([[], ['price', 'price'], ['price', 'unknown'], ['restock', 'price', 'price'], [['price']], ['one' => 'restock'], null] as $invalid) {
+    $bad(fn () => $preview->invoke(null, ['channel' => 'email', 'kind' => $invalid], (object) ['profile' => '']));
+}
+foreach (['wecom', 'email'] as $channel) {
+    $bad(fn () => $preview->invoke(null, ['channel' => $channel, 'scope' => 'site', 'kind' => ['restock', 'price']], (object) ['profile' => '']));
+}
 $check(DeliverySmtp::send($keys, 'fixture@example.com', 'test', 'test')[0] === 'cancelled', 'preview no mail');
 $check($before === [Fixture::$dns, Fixture::$attempts, $tables], 'inspection and preview: no writes, DNS or transports');
 $state = ['alerts_enabled' => true, 'monitor_enabled' => true, 'worker_ready' => true, 'preview' => false,

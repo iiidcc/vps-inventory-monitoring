@@ -61,6 +61,7 @@ final class InventoryWorker
 
     private static function tick(Kernel $kernel, string $source): int
     {
+        $began = hrtime(true);
         $start = date('Y-m-d H:i:s');
         // Even a fast failure, pause or empty queue consumes this calendar minute.
         if (substr((string)self::previousStart(), 0, 16) === substr($start, 0, 16)) {
@@ -95,6 +96,10 @@ final class InventoryWorker
             return $exit;
         } finally {
             self::heartbeat($start, $source, $state, $due);
+            // Keep maintenance out of --verify, duplicate, failed, paused and slow passes.
+            if (in_array($state, ['checked','idle'], true) && hrtime(true)-$began < 48000000000) {
+                Cleanup::tick();
+            }
         }
     }
 

@@ -150,9 +150,9 @@ final class GuestSubscriptions
             if(!self::workerReady())return self::fail('验证码服务暂停，请稍后再试。',503);
             $o['_offer']=[(int)$p->vendor_id,(string)$p->pid,(string)$p->currency];
             $pending=DB::table('guest_challenges');
-            (clone $pending)->where('expires_at','<=',now())->delete();
+            // Ignore expired challenges here; only the inventory worker purges old rows.
             if(!$preview&&((clone $pending)->where('target_ref',$o['target_ref'])->where('issued_at','>',now()->subSeconds(120))->exists()
-                ||(clone $pending)->where('dispatch','waiting')->count()>=30))
+                ||(clone $pending)->where('preview',0)->where('dispatch','waiting')->where('expires_at','>',now())->offset(29)->limit(1)->first(['challenge'])!==null))
                 return self::fail('验证码申请较多，请稍后再试。',429);
             $id=bin2hex(random_bytes(16));$code=(string)random_int(100000,999999);
             $ttl=$preview?300:600;

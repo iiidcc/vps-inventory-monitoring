@@ -12,7 +12,7 @@ final class GuestChallenges
     {
         $stats=['sent'=>0,'failed'=>0,'uncertain'=>0];
         if(PHP_SAPI!=='cli'||!Alerts::readySince()||!GuestDelivery::production())return $stats+['disabled'=>true];
-        DB::table('guest_challenges')->where('expires_at','<=',now())->delete();
+        // Expired challenges are purged in bounded slices by the inventory worker.
         $due=DB::table('guest_challenges')->where(['preview'=>0,'dispatch'=>'waiting'])
             ->where('expires_at','>',now()->addMinute())->orderBy('issued_at')->limit(max(1,min(10,$limit)))->pluck('challenge');
         foreach($due as $key){

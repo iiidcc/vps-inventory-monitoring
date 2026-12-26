@@ -169,6 +169,9 @@ try {
         $check(DB::table('checks')->whereIn('id', [$old, $fresh])->count() === 2, 'mixed rollback');
         $blocked(422, fn () => $record(['op' => 'remove', 'source' => 'checks', 'ids' => [$old]]), 'confirmation required');
         $remove('checks', [$old]);
+        $blocked(409, fn () => $remove('devices', [$device]), 'active devices protected regardless of age');
+        $check(DB::table('devices')->where('id', $device)->exists(), 'active device retained');
+        DB::table('devices')->where('id', $device)->update(['revoked'=>1]);
         $remove('devices', [$device]);
         $check(DB::table('checks')->where('id', $fresh)->exists() && !DB::table('checks')->where('id', $old)->exists()
             && !DB::table('devices')->where('id', $device)->exists(), 'expired fixtures only');

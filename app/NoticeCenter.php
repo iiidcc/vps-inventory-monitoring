@@ -90,14 +90,23 @@ final class NoticeCenter
     private static function preview(#[\SensitiveParameter] array $data, object $user): array
     {
         $code = self::code($data);
-        $kind = $data['kind'] ?? 'restock';
+        // Keep single-event requests compatible with cached clients.
+        $selected = array_key_exists('kind', $data) ? $data['kind'] : 'restock';
+        $kinds = is_array($selected) ? $selected : [$selected];
+        if (!array_is_list($kinds) || !$kinds || count($kinds) > 2) {
+            throw new Bad('请选择要预览的提醒。');
+        }
+        foreach ($kinds as $index => $kind) {
+            if (!in_array($kind, ['restock', 'price'], true) || ($index && $kind === $kinds[0])) {
+                throw new Bad('预览内容不正确。');
+            }
+        }
         $personal = isset(Delivery::PERSONAL[$code]);
         $scope = $data['scope'] ?? ($personal ? 'personal' : 'site');
         if (!$personal) {
             $scope = 'site';
         }
-        if (!in_array($kind, ['restock', 'price'], true) || !in_array($scope, ['site', 'personal'], true)
-            || ($scope === 'site' && $kind !== 'restock')) {
+        if (!in_array($scope, ['site', 'personal'], true) || ($scope === 'site' && $kinds !== ['restock'])) {
             throw new Bad('全站补货提醒只通知公开套餐补货。要预览降价消息，请在个人渠道选择「个人订阅提醒」。');
         }
         $stored = NoticeConfig::merge($code, Delivery::siteConfig(), $data['fields'] ?? [], $data['clear'] ?? []);
@@ -129,15 +138,25 @@ final class NoticeCenter
                 'monthly' => '9.90', 'yearly' => '99.00', 'currency' => 'USD'];
             $vendor = (object) ['name' => '示例商家', 'coupon' => 'EXAMPLE'];
         }
-        if ($kind === 'price') {
-            $product->old_price = '129.00';
-            $product->price = '99.00';
-            $product->period = '年付';
-        }
-        $body = Alerts::render($templates[$kind], $product, $vendor, (string) config('app.url'));
         $checks = [$id ? '采用所选套餐资料' : '采用示例套餐，非实际事件'];
-        if ($kind === 'price') {
-            $checks[] = '使用模拟年付价格 129 → 99，未查询订阅者的降价条件';
+        $policy = Delivery::policy();
+        $previews = [];
+        foreach ($kinds as $kind) {
+            $sample = clone $product;
+            $title = $kind === 'price' ? '套餐降价提醒' : '套餐补货提醒';
+            if ($kind === 'price') {
+                $sample->old_price = '129.00';
+                $sample->price = '99.00';
+                $sample->period = '年付';
+                $checks[] = '降价示例使用模拟年付价格 129 → 99，不检查个人设置的价格条件';
+            }
+            $previews[] = [
+                'kind' => $kind, 'title' => $title,
+                'body' => Alerts::render($templates[$kind], $sample, $vendor, (string) config('app.url')),
+            ];
+            if (!Delivery::permits($policy, $kind)) {
+                $checks[] = '按当前设置，会跳过' . $title;
+            }
         }
         $checks[] = $check['message'];
         if ($scope === 'personal') {
@@ -158,13 +177,9 @@ final class NoticeCenter
         if (!$enabled) {
             $checks[] = '渠道尚未启用';
         }
-        if (!Delivery::permits(Delivery::policy(), $kind)) {
-            $checks[] = '现行通知策略会跳过该事件';
-        }
         $checks[] = '仅预览文案和检查格式，不验证凭据、不保存、不入队、不发送';
-        return [
-            'simulation' => true, 'title' => $kind === 'price' ? '套餐降价提醒' : '套餐补货提醒',
-            'body' => $body, 'message' => '预览完成，未发送。', 'checks' => $checks,
+        return (is_array($selected) ? ['previews' => $previews] : $previews[0]) + [
+            'simulation' => true, 'message' => '预览完成，未发送。', 'checks' => $checks,
             'configured' => $check['configured'], 'personal_ready' => $check['personal_ready'], 'site_ready' => $check['site_ready'],
         ];
     }

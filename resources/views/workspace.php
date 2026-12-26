@@ -41,7 +41,7 @@ function gridOp($header,$lines){
 <a href="<?=$admin?'/admin':'/user'?>">← 返回<?=$admin?'管理后台':'用户中心'?></a></header>
 <div class="layout"><aside><?php foreach($tabs as $k=>$label):?>
 <a class="<?= $tab===$k?'active':'' ?>" href="/<?=e($area)?>?tab=<?=e($k)?>"><?=e($label)?></a>
-<?php endforeach?><?php if($admin):?><a href="/manage/records">日志管理</a><?php if(config('app.preview')):?><a href="/manage/install">安装向导</a><?php endif;endif?></aside>
+<?php endforeach?><?php if($admin):?><a href="/manage/records">日志管理</a><a href="/manage/cleanup">数据清理</a><?php if(config('app.preview')):?><a href="/manage/install">安装向导</a><?php endif;endif?></aside>
 <main><div class="row"><h1><?=e($tabs[$tab])?></h1>
 </div>
 <?php if($ok=session('info')):?><p class="good"><?=e($ok)?></p><?php endif?>
@@ -128,7 +128,6 @@ finishOp('保存计费和分类信息');?></article>
 <?php if($queued):?><p>等待维护端复核 · 申请有效期至 <?=e($releaseUntil)?></p><?php beginOp('cancel_update');fieldOp('sha256','',$offer['sha256'],'hidden');finishOp('撤回申请');?>
 <?php else: beginOp('queue_update');fieldOp('sha256','',$offer['sha256'],'hidden');fieldOp('version','确认目标版本号','','text','required');finishOp('申请升级',true);endif;?>
 <?php else:?><p>当前没有待安装的核准版本。</p><?php endif?></article><?php endif?>
-<article><h2>清理过期数据</h2><p>仅清理过期检测和设备记录，不删除库存事件、账号、订阅和操作日志。</p>
-<?php beginOp('prune');selectOp('days','保留天数',[30=>30,60=>60,90=>90,180=>180,365=>365],90);finishOp('清理过期记录',true);?></article>
+<article><h2>数据清理</h2><a href="/manage/cleanup">查看占用空间、设置保留天数或预览清理范围 →</a></article>
 <?php endif?>
 </main></div></body></html>

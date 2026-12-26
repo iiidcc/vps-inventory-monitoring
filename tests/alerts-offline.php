@@ -282,9 +282,13 @@ $batch->restocked(2, $before, $vendor);
 $before->notify = 1;
 $before->stock = null;
 $batch->restocked(2, $before, $vendor);
+$drop = (object) ['id' => 1, 'period' => 'yearly', 'old_amount' => '169.9900', 'amount' => '139.9900'];
+$batch->priceChanged($drop, $before, $vendor);
 $before->stock = 0;
 $check(!Fixture::$attempts && !$tables['delivery_jobs'], 'history, muted products and unknowns skipped');
 $tables['events'][2] = ['id' => 2] + $tables['events'][1];
+$batch->priceChanged($drop, $before, $vendor);
+$check(!$tables['delivery_jobs'], 'a lower price on restock does not create a second notification');
 $batch->restocked(2, $before, $vendor);
 $batch->restocked(2, $before, $vendor);
 $jobs =& $tables['delivery_jobs'];
@@ -334,12 +338,39 @@ $check(DeliveryTransport::receipt('wecom', 503, '')[0] === 'uncertain', 'uncerta
 $check(DeliveryTransport::receipt('bark', 0, '', 7)[0] === 'retry', 'no connection retry');
 
 $now = date('Y-m-d H:i:s');
+$previousMarker = Fixture::$marker;
+Fixture::$marker = 'ready:' . (time() - 7200);
 $batch = Alerts::begin();
 PriceWatch::record($before, $vendor, ['yearly' => '169.9900'], $now, $batch);
 PriceWatch::record($before, $vendor, ['yearly' => '169.9900'], $now, $batch);
 $check(count($tables['price_observations']) === 1 && count($jobs) === 14, 'baseline and repeated price muted');
-PriceWatch::record($before, $vendor, ['yearly' => '139.9900'], $now, $batch);
+$before->stock = 1;
+foreach ([0, 1] as $restock) {
+    foreach ([0, 1] as $price) {
+        $prefs = (object) ['restock' => $restock, 'price_drop' => $price, 'period' => 'yearly'];
+        $check((bool) Delivery::recipientChannels(['tg'], $prefs, Fixture::$profile, null) === (bool) $restock
+            && (bool) Delivery::recipientChannels(['tg'], $prefs, Fixture::$profile, $drop) === (bool) $price,
+            'restock and price choices are independent');
+    }
+}
+$before->checked_at = $before->last_success_at = date('Y-m-d H:i:s', time() - 1840);
+$check(Monitor::stale($before, (int) $vendor->interval_sec), 'vendor freshness is shorter than the 30-minute in-stock tier');
+$batch->priceChanged($drop, $before, $vendor);
+$batch->priceChanged($drop, $before, $vendor, 900);
+$batch->priceChanged($drop, $before, $vendor, 3600);
+$failed = clone $before;
+$failed->failures = 1;
+$batch->priceChanged($drop, $failed, $vendor, 1800);
+$late = clone $before;
+$late->checked_at = $late->last_success_at = date('Y-m-d H:i:s', time() - 2000);
+$batch->priceChanged($drop, $late, $vendor, 1800);
+$sold = clone $before;
+$sold->stock = 0;
+$batch->restocked(7, $sold, $vendor);
+$check(count($jobs) === 14, 'no stale, early, failed, overdue or stale restock notifications');
+PriceWatch::record($before, $vendor, ['yearly' => '139.9900'], $now, $batch, 1800);
 $batch->complete();
+Fixture::$marker = $previousMarker;
 $check(count($jobs) === 15 && $jobs[15]['kind'] === 'price' && $jobs[15]['user_id'] === 1 && $jobs[15]['event_id'] === 2, 'private price transition queue');
 Fixture::$reply = 'ok';
 $check(Delivery::tick()['sent'] === 1 && str_contains(end(Fixture::$bodies), '139.9900') && str_contains(end(Fixture::$bodies), '/go/6'), 'price dispatch');

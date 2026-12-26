@@ -10,11 +10,11 @@ $uiEsc = static fn($x) => htmlspecialchars((string) $x, ENT_QUOTES | ENT_SUBSTIT
 <title><?= $role === 'admin' ? '管理后台' : '用户中心' ?> · VPS 库存监控</title>
 <link rel="stylesheet" href="/desk-vendor.css?v=b0141aee9e14">
 <link rel="stylesheet" href="/desk.css?v=5d02a9231fd3">
-<script src="/desk-vendor.js?v=4a8f921f4815" defer></script>
+<script src="/desk-vendor.js?v=7e626e5dfba3" defer></script>
 <script src="/desk.js?v=ac53acc905c3" defer></script>
 <?php if ($role === 'admin'): ?>
-<link rel="stylesheet" href="/notice-center.css?v=e3c5e728e06c">
-<script src="/notice-center.js?v=8e9b79a19fbe" defer></script>
+<link rel="stylesheet" href="/notice-center.css?v=8d7cfb10b848">
+<script src="/notice-center.js?v=5848b6bdfe70" defer></script>
 <?php endif ?>
 </head>
 <body>

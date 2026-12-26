@@ -171,7 +171,9 @@ final class PriceWatch
     }
 
     /** Under the product row lock. Record the initial point and changes only. */
-    public static function record(object $product, object $vendor, array $prices, string $now, ?Alerts $batch): void
+    public static function record(
+        object $product, object $vendor, array $prices, string $now, ?Alerts $batch, int $priceInterval = 0
+    ): void
     {
         $currency = strtoupper((string) $product->currency);
         $series = hash('sha256', json_encode([
@@ -201,7 +203,7 @@ final class PriceWatch
             $data['history_id'] = in_array($period, ['monthly', 'yearly'], true) ? $historyId : null;
             $data['id'] = DB::table('price_observations')->insertGetId($data);
             if ($batch && self::units($data['old_amount']) > self::units($data['amount'])) {
-                $batch->priceChanged((object) $data, $product, $vendor);
+                $batch->priceChanged((object) $data, $product, $vendor, $priceInterval);
             }
         }
     }
