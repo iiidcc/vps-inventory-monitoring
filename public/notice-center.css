@@ -41,7 +41,7 @@ html.dark .nc-logo:is([data-code=ft],[data-code=webhook]) {color: #bfa4ff}
 .nc-switch::after {content: ""; position: absolute; width: 14px; height: 14px; left: 2px; border-radius: 50%; background: white; box-shadow: 0 1px 3px #0002; transition: transform .15s}
 .nc-switch[aria-checked=true]::before {background: #365be5}
 .nc-switch[aria-checked=true]::after {transform: translateX(14px)}
-.nc-state {gap: 10px; margin: 14px 0 7px; font-size: 12px; color: var(--quiet)}
+.nc-state {flex-wrap: wrap; gap: 5px 10px; margin: 14px 0 7px; font-size: 12px; color: var(--quiet)}
 .nc-tag {background: var(--soft); color: var(--quiet); padding: 2px 7px; border-radius: 5px; font-size: 12px; font-weight: 500}
 .nc-tag.good {background: var(--positive); color: var(--teal)}
 .nc-tag.warn {background: var(--warn-bg); color: var(--warn)}
@@ -85,8 +85,10 @@ body:has(.nc-dialog[open]) {overflow: hidden}
 .nc-check {cursor: pointer; gap: 6px}
 .nc-check:has([data-clear]:checked) {color: var(--rose)}
 .nc-tip {margin-top: 13px; color: var(--quiet); font-size: 12px}
-.nc-tip .text {font-size: inherit}
+.nc-divider .text {font-size: inherit}
 .nc-divider,.nc-preview {margin-top: 20px; border-top: 1px solid var(--line); padding-top: 17px}
+.nc-extra > .nc-field:first-child {margin-top: 0}
+.nc-extra > .nc-field:first-child .nc-row > label:first-child {font-size: 15px; font-weight: 600}
 .nc-preview summary {cursor: pointer; color: var(--brand); font-weight: 600; font-size: 14px}
 .nc-fields {display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 12px}
 .nc-preview .button {margin-top: 14px}
@@ -111,6 +113,7 @@ body:has(.nc-dialog[open]) {overflow: hidden}
 .nc-filter {padding: 18px 20px; flex-wrap: wrap}
 .nc-filter input {flex: 1 1 215px}
 .nc-filter select {flex: 0 1 auto}
+.nc-filter select[name=scope] {min-width: min(12em,100%)}
 .nc-log {display: grid; grid-template-columns: 1.15fr .95fr 1.25fr 1fr 1fr 38px; align-items: center; padding: 15px 20px; gap: 10px; border-top: 1px solid var(--line); overflow-wrap: anywhere}
 .nc-log small {font-size: 12px}
 .nc-log:hover,.nc-column {background: var(--soft)}

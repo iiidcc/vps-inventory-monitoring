@@ -25,7 +25,9 @@ Route::post('/api/guest-admin',[App\GuestAdmin::class,'save'])->middleware('thro
 Route::get('/admin',[Portal::class,'desk']);
 Route::get('/user',[Portal::class,'desk']);
 Route::get('/api/desk',[Portal::class,'data']);
+Route::get('/api/inventory-worker',[App\WorkerStatus::class,'show'])->middleware('throttle:30,1');
 Route::get('/api/monitor-runs',[App\RunHistory::class,'board'])->middleware('throttle:60,1');
+Route::post('/api/product-order',[App\ProductOrder::class,'save'])->middleware('throttle:30,1');
 Route::post('/api/act',[Actions::class,'handle'])->middleware('throttle:100,1');
 Route::match(['get','post'],'/manage/install',[App\InstallerPreview::class,'show'])->middleware('throttle:40,1');
 Route::post('/api/inbox',[App\Inbox::class,'mark'])->middleware('throttle:60,1');

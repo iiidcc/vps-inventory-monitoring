@@ -106,7 +106,7 @@ $steps = ['环境检查', '连接数据库', '站点与账号', '确认安装', 
                 <a class="again" href="/manage/install">重新演练</a>
                 <?php else: ?>
                 <p>安装入口已锁定。请在主机面板备份 <code>.env</code>，收回项目根目录的临时写权限。保留 <code>storage</code> 和 <code>bootstrap/cache</code> 的必要写权限。</p>
-                <p>登录后先添加商家与套餐，再设置定时任务。启用通知前，请先静默核对库存结果。</p>
+                <p>登录后先添加商家与套餐，再到「定时任务」设置检测间隔。按页面提示在宝塔接入一次即可。先核对库存结果，再决定是否开启通知。</p>
                 <a class="button" href="/login">登录管理后台</a>
                 <?php endif ?>
             </section>

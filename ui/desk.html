@@ -9,7 +9,6 @@
       <a v-if="owner" class="extraLink" href="/manage"><v-icon name="Operation"/>扩展管理<v-icon name="ArrowRight"/></a>
       <a v-if="owner" class="extraLink" href="/manage/records"><v-icon name="Clock"/>日志管理<v-icon name="ArrowRight"/></a>
       <a v-if="owner&&preview" class="extraLink" href="/manage/install"><v-icon name="Operation"/>安装向导<v-icon name="ArrowRight"/></a>
-      <a v-if="!admin" class="extraLink" href="/preferences"><v-icon name="Operation"/>订阅偏好<v-icon name="ArrowRight"/></a>
       <section v-for="group in menu" :key="group[0]">
         <div class="sectionName">{{group[0]}}</div>
         <a v-for="[key,title,icon] in group.slice(1)" :key="key" :href="'#'+key" :class="{active:page===key}" @click.prevent="go(key)" :aria-current="page===key?'page':null">
@@ -39,12 +38,17 @@
           <h1>{{page==='overview'&&admin?'库存总览':meta.title}}</h1>
           <div class="caption" v-if="onRuns">{{runData?'更新于 '+date(runData.now):'监控任务运行统计'}}<template v-if="runData&&!runError"> · {{runLive?'检测中，每 5 秒刷新':'每 30 秒刷新'}}</template></div>
           <div v-else-if="onGuests" class="caption">{{guest.at?'更新于 '+guest.at:'站长专属'}}<template v-if="guest.data"> · {{guestActive?'已开启':guest.data.enabled?'已开启，暂未生效':'已关闭'}}{{guestChanged?' · 未保存':''}}</template></div>
+          <div v-else-if="ready&&page==='preferences'" class="caption">按套餐选择补货、降价条件和提醒渠道。</div>
+          <div v-else-if="onSessions" class="caption">查看最近登录记录，退出不再使用的设备。</div>
+          <div v-else-if="page==='recover'" class="caption">忘记密码时，可用一次性恢复码重设密码。</div>
           <div class="caption" v-else-if="ready">读取于 {{last}} <span v-if="admin&&page==='overview'"> · {{db.vendors.length}} 家商户</span><span v-if="page==='products'"> · {{rows.length}} 个结果</span></div>
         </div>
         <div class="tools">
           <button v-if="onRuns" class="button reset" @click="fetchRuns" :disabled="runLoading"><v-icon name="Refresh" :class="{spin:runLoading}"/>{{runLoading?'更新中':'刷新'}}</button>
           <button v-else-if="onGuests" class="button reset" :disabled="guestPending" @click="fetchGuests()"><v-icon name="Refresh" :class="{spin:guest.loading}"/>{{guest.loading?'更新中':'刷新'}}</button>
           <button v-else-if="noticePage" class="button reset" @click="refreshNotices"><v-icon name="Refresh"/>刷新</button>
+          <button v-else-if="onSessions" class="button reset" @click="readSessions" :disabled="busy||!!deviceAbort"><v-icon name="Refresh" :class="{spin:!!deviceAbort}"/>刷新</button>
+          <button v-else-if="ready&&page==='recover'" class="button" @click="go('password')" :disabled="busy"><v-icon name="Key"/>修改密码</button>
           <button v-else class="button reset" @click="reload(true)" :disabled="busy||loading"><v-icon name="Refresh" :class="{spin:loading}"/>{{loading?'更新中':'刷新'}}</button>
           <template v-if="ready&&admin">
             <button v-if="can('catalog')&&['products','overview'].includes(page)" class="button primary" @click="open('product')"><v-icon name="Plus"/>新增套餐</button>
@@ -52,6 +56,7 @@
             <button v-if="owner&&page==='users'" class="button primary" @click="open('user')"><v-icon name="Plus"/>新增用户</button>
           </template>
           <button v-if="ready&&!admin&&page==='submissions'&&+db.settings.allow_submit" class="button primary" @click="open('submit')"><v-icon name="Plus"/>提交套餐</button>
+          <button v-if="ready&&!admin&&page==='subscriptions'" class="button primary" @click="go('preferences')"><v-icon name="Operation"/>订阅偏好</button>
         </div>
       </div>
       <div class="warning" role="alert" v-if="error">{{error}}</div>
@@ -419,6 +424,114 @@
             </div>
           </template>
         </section>
+        <template v-else-if="!admin&&page==='preferences'">
+          <div class="panel prefAccount">
+            <span class="square hue0"><v-icon :name="+db.profile.notices?'Bell':'MuteNotification'"/></span>
+            <div class="grow"><h2>个人订阅提醒 <span class="pill" :class="+db.profile.notices?'yes':'no'">{{+db.profile.notices?'已开启':'已关闭'}}</span></h2>
+              <small>{{+db.profile.notices?'仅接收已订阅套餐的提醒，与全站补货提醒相互独立。':'请在通知偏好中开启提醒并填写接收方式，套餐规则会保留。'}}</small>
+            </div>
+            <button class="button" :disabled="busy||loading" @click="go('profile')"><v-icon name="Setting"/>通知偏好</button>
+          </div>
+          <div v-if="!db.preferences" class="warning" role="alert">未能读取订阅偏好，请刷新页面重试。</div>
+          <section v-else-if="!ruleProduct" class="panel empty prefEmpty">
+            <v-icon name="Box"/><h2>{{subscribed.size?'已订阅的套餐暂不可见':'还没有订阅套餐'}}</h2>
+            <p>先订阅感兴趣的套餐，再为每个套餐设置独立的提醒。</p>
+            <button class="button primary" @click="go('products')">浏览套餐并订阅 <v-icon name="Right"/></button>
+            <button v-if="subscribed.size" class="text" @click="go('subscriptions')">管理已下架的订阅</button>
+          </section>
+          <div v-else class="prefLayout">
+            <section class="panel prefList" aria-label="选择已订阅的套餐">
+              <div class="panelHead"><h2>我的订阅 <span class="count">{{historyProducts.length}}</span></h2><button class="text" @click="go('products')" :disabled="busy||loading"><v-icon name="Plus"/>添加订阅</button></div>
+              <label class="search"><v-icon name="Search"/><input type="search" v-model="q" aria-label="搜索已订阅的套餐" placeholder="套餐名称、商家或 PID"></label>
+              <div class="prefChoices scroll">
+                <button v-for="p in ruleItems" :key="p.id" :aria-pressed="ruleId===+p.id" :disabled="busy||loading" @click="chooseRule(p.id)">
+                  <span><strong>{{title(p.id)}}</strong><small>{{txt(p.companyname)}} · #{{p.id}}</small><small>{{ruleSummary(p.id)}}</small></span>
+                  <v-icon name="ArrowRight"/>
+                </button>
+                <div v-if="!ruleItems.length" class="empty">没有符合条件的订阅</div>
+              </div>
+              <select aria-label="选择订阅套餐" :value="ruleId" :disabled="busy||loading" @change="chooseRule($event.target.value,$event.target)">
+                <option v-for="p in historyProducts" :key="p.id" :value="p.id">{{title(p.id)}} · #{{p.id}}</option>
+              </select>
+              <button v-if="subscribed.size>historyProducts.length" class="text prefHidden" @click="go('subscriptions')">另有 {{subscribed.size-historyProducts.length}} 个套餐暂不可见</button>
+            </section>
+            <form class="panel prefEdit" @submit.prevent="saveRule" @input="dirty=true" @change="dirty=true" :aria-label="title(ruleId)+' 的订阅偏好'">
+              <div class="panelHead">
+                <div><h2>{{title(ruleId)}}</h2><small>{{txt(ruleProduct.companyname)}} · #{{ruleId}}<span v-if="ruleProduct.pid"> · PID {{ruleProduct.pid}}</span></small></div>
+                <span class="pill warn" v-if="dirty">未保存</span><span v-else class="pill" :class="status(ruleProduct).key">{{status(ruleProduct).label}}</span>
+              </div>
+              <div class="prefFields">
+                <h3>提醒条件</h3>
+                <div class="fields">
+                  <div class="toggle"><span>确认补货</span><el-switch aria-label="确认补货" v-model="inline.restock" :active-value="1" :inactive-value="0" :disabled="busy||loading" @change="dirty=true"/></div>
+                  <div class="toggle"><span>任意降价</span><el-switch aria-label="任意降价" v-model="inline.price_drop" :active-value="1" :inactive-value="0" :disabled="busy||loading" @change="dirty=true"/></div>
+                  <label><span class="inputLabel">计费周期</span>
+                    <select v-model="inline.period" :disabled="busy||loading"><option v-for="(label,k) in db.preferences.periods" :key="k" :value="k">{{label}}</option></select>
+                  </label>
+                  <label><span class="inputLabel">价格上限（{{ruleProduct.currency||'套餐币种'}}）</span>
+                    <input type="text" inputmode="decimal" v-model.trim="inline.threshold" :disabled="busy||loading" maxlength="17" pattern="[0-9]{1,12}([.][0-9]{1,4})?" title="请输入大于零的金额，最多四位小数" placeholder="选填，最多四位小数" aria-describedby="priceHint">
+                  </label>
+                </div>
+                <small id="priceHint">{{inline.price_drop?'每次降价都会提醒，不受价格上限限制。只想在达到上限时收到提醒，请关闭「任意降价」。':inline.threshold?'仅当价格从上限以上降至上限或以下时提醒。':'填写上限后，价格从上方降至该金额或以下时提醒。'}} 需商家支持所选周期的价格采集。</small>
+              </div>
+              <div class="prefFields">
+                <div class="profileLink"><h3>提醒渠道</h3><button type="button" v-if="inline.channels.length" class="text" :disabled="busy||loading" @click="inline.channels=[];dirty=true">恢复默认</button></div>
+                <small>{{inline.channels.length?'仅使用勾选的渠道。未绑定或站点未开启的渠道不会发送。':'默认沿用通知偏好中所有已绑定且站点已开启的渠道。'}}</small>
+                <div class="prefChannels" role="group" aria-label="提醒渠道">
+                  <label v-for="(field,k) in db.preferences.channels" :key="k" :class="{picked: inline.channels.includes(k)}">
+                    <input type="checkbox" :value="k" v-model="inline.channels" :disabled="busy||loading">
+                    <span>{{channelNames[k]}}<small>{{!db.profile[field]?'未绑定':!db.preferences.enabled.includes(k)?'站点未开启':'已绑定'}}</small></span>
+                  </label>
+                </div>
+                <small role="status">{{!inline.restock&&!inline.price_drop&&!inline.threshold?'此套餐的提醒已全部关闭，仍会保留订阅。':ruleNote}}</small>
+                <div class="warning" v-if="err" role="alert">{{err}}</div>
+              </div>
+              <div class="footerActions">
+                <button class="button" type="button" :disabled="busy||loading||!dirty" @click="resetForm();dirty=false">放弃修改</button>
+                <button class="button primary" type="submit" :disabled="busy||loading||!dirty"><v-icon name="Check"/>{{busy?'正在保存…':'保存此套餐偏好'}}</button>
+              </div>
+            </form>
+          </div>
+        </template>
+        <template v-else-if="onSessions">
+          <div class="warning" v-if="err" role="alert">{{err}}</div>
+          <div class="empty panel" role="status" v-if="!deviceLog&&!err">正在读取登录记录…</div>
+          <template v-if="deviceLog">
+            <section class="panel">
+              <div class="panelHead"><h2>我的在线设备</h2><small>近 2 小时内有活动</small></div>
+              <div class="deviceLine" v-for="d in deviceLog.devices" :key="d.id">
+                <div><strong>{{d.client}}</strong><small>最近活动 {{date(d.last_seen)}} · 登录于 {{date(d.created_at)}}</small></div>
+                <span v-if="d.current" class="pill yes">当前设备</span>
+                <button class="button danger" v-else :disabled="busy||!!deviceAbort" @click="revokeDevice(d)">退出设备</button>
+              </div>
+              <div v-if="!deviceLog.devices.length" class="empty">暂无在线设备</div>
+            </section>
+            <section class="panel">
+              <div class="panelHead"><h2>登录记录</h2><small>最近 100 条</small></div>
+              <div class="scroll"><table><thead><tr><th>时间</th><th>事件</th></tr></thead><tbody>
+                <tr v-for="(r,i) in deviceLog.logins" :key="i"><td>{{date(r.created_at)}}</td><td>{{r.entry}}</td></tr>
+                <tr v-if="!deviceLog.logins.length"><td colspan="2" class="empty">暂无记录</td></tr>
+              </tbody></table></div>
+            </section>
+          </template>
+        </template>
+        <section v-else-if="!admin&&page==='recover'" class="panel editable">
+          <div class="formBody">
+            <h2>一次性恢复码</h2>
+            <div v-if="recoveryCode" class="recoveryBox" role="status">
+              <p>恢复码仅显示一次，请保存在安全的地方，不要发给他人。</p>
+              <code>{{recoveryCode}}</code>
+              <button class="button primary" @click="recoveryCode='';dirty=false">已保存，隐藏恢复码</button>
+            </div>
+            <form v-else class="recoveryBox" @submit.prevent="generateRecovery($event.currentTarget)">
+              <p>请验证当前密码。生成新恢复码或修改密码后，原恢复码立即失效。</p>
+              <input type="hidden" autocomplete="username" name="username" :value="name">
+              <label><span class="inputLabel">当前密码</span><input type="password" name="password" autocomplete="current-password" required :disabled="busy"></label>
+              <div class="warning" v-if="err" role="alert">{{err}}</div>
+              <button type="submit" class="button primary" :disabled="busy"><v-icon name="Key"/>{{busy?'正在生成…':'生成新恢复码'}}</button>
+            </form>
+          </div>
+        </section>
         <template v-else-if="productPage">
           <div v-if="unlisted.length" class="panel" style="padding:14px 18px">
             <b>暂不可见的套餐（{{unlisted.length}}）</b><p class="caption">这些套餐已经隐藏或下架。你仍可解除关联。</p>
@@ -464,6 +577,13 @@
   <small v-else-if="page==='products'&&selected.length">切换分页保留选择；更改筛选条件将清除选择。移入回收站后可恢复。</small>
   <small v-else-if="page!=='products'&&page!=='trash'" class="scopeWarning">删除后不可恢复。{{page==='submissions'?'仅删除审核记录，不会同时移除已创建的套餐。':'有关联或受保护的记录不可删除。'}}</small>
 </section>
+            <div v-if="canOrder" class="orderBar">
+              <b>拖拽排序</b>
+              <span>按住左侧六点手柄上下拖动，松开自动保存。只调整本页显示的套餐，首页顺序同步更新。</span>
+              <button v-if="maxPage>1&&rows.length<=100" class="text" type="button" :disabled="busy||loading" @click="perPage=100;jumpPage(1)">展开全部 {{rows.length}} 条</button>
+              <span role="status">{{savingOrder?'正在保存排序…':orderHint}}</span>
+              <button v-if="undoOrder" class="text" type="button" :disabled="busy||loading" @click="persistOrder(undoOrder.ids,undoOrder.focusId,true)">撤销上次排序</button>
+            </div>
             <div class="scroll">
               <table :class="{catalog:page!=='statistics'}"><thead><tr>
                 <th v-if="selectable"><input type="checkbox" aria-label="全选当前页" :checked="allPage" :indeterminate="marked>0&&!allPage" :disabled="busy||loading||!pageIds.length" @change="pick('page')"></th>
@@ -472,8 +592,20 @@
                 <template v-else-if="admin"><th>{{page==='trash'?'归档':'监控 / 展示'}}</th><th>{{page==='trash'?'移入时间':'最后检测'}}</th></template>
                 <th class="actionCol">操作</th>
               </tr></thead><tbody>
-                <tr v-for="p in currentRows" :key="p.id" :class="{chosenRow:selectable&&picked.has(+p.id)}">
-                  <td class="checkCell" v-if="selectable"><input type="checkbox" :disabled="busy||loading" :aria-label="'选择套餐 '+p.id" v-model="selected" :value="+p.id"></td>
+                <tr v-for="p in currentRows" :key="p.id" :data-order-id="canOrder?p.id:null" :class="{chosenRow:selectable&&picked.has(+p.id)}">
+                  <td class="checkCell" :class="{orderCell:canOrder}" v-if="selectable">
+                    <div :class="{orderTools:canOrder}">
+                      <input type="checkbox" :disabled="busy||loading" :aria-label="'选择套餐 '+p.id" v-model="selected" :value="+p.id">
+                      <button v-if="canOrder" class="orderGrip" type="button" :disabled="busy||loading||currentRows.length<2"
+                        :aria-label="'拖动排序：'+title(p.id)" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+                        title="按住拖动排序，也可用 Alt + ↑ 或 ↓；Esc 取消拖动"
+                        @pointerdown="startOrder($event,p)" @keydown="shiftOrder($event,p.id)" @contextmenu.prevent>
+                        <svg viewBox="0 0 16 20" fill="currentColor" aria-hidden="true">
+                          <circle v-for="n in 6" :key="n" :cx="n%2?5:11" :cy="4+Math.floor((n-1)/2)*6" r="1.7"/>
+                        </svg>
+                      </button>
+                    </div>
+                  </td>
                   <td class="wrap nameCell"><button class="record" @click="open('detail',p)">{{txt(p.name)||'#'+p.id}}</button>
                     <small>{{txt(byVendor[p.vendor_id]?.name)}} · #{{p.id}} <span v-if="p.pid"> · PID {{p.pid}}</span></small></td>
                   <td class="statusCell"><span class="pill" :class="status(p).key"><i></i>{{status(p).label}}</span>
@@ -490,6 +622,7 @@
                       <template v-if="page==='trash'"><button v-if="can('catalog')" class="text" @click="changeRows('restore_many',p)" :disabled="busy||loading">恢复</button><button v-if="can('purge')" class="text danger" @click="changeRows('purge_many',p)" :disabled="busy||loading">永久删除</button></template>
                       <template v-else-if="admin"><button v-if="can('catalog')" class="text" @click="open('product',p)">编辑</button><button class="text" @click="open('detail',p)">{{can('monitor')?'详情与检测':'查看详情'}}</button><button v-if="page==='products'&&can('catalog')" class="text danger" title="移入回收站" @click="changeRows('remove_many',p)" :disabled="busy||loading">删除</button></template>
                       <template v-else>
+                        <button class="text" v-if="subscribed.has(+p.id)" :disabled="busy||loading" @click="chooseRule(p.id)">设置提醒</button>
                         <button class="text" :disabled="busy||!subscribed.has(+p.id)&&(+p.allow_sub===0||+db.settings.allow_sub===0)" @click="act('subscribe',p.id)">{{subscribed.has(+p.id)?'取消订阅':'订阅'}}</button>
                         <button class="text" :disabled="busy" @click="act('favorite',p.id)">{{faved.has(+p.id)?'取消收藏':'收藏'}}</button>
                       </template>
@@ -532,6 +665,7 @@
           </tbody></table></div>
         </section>
         <template v-else-if="inlinePage">
+          <!--SCHEDULE-->
           <div v-if="page==='system'" class="panel health">
             <dl class="measures"><div v-for="[k,v] in metrics" :key="k"><dt>{{k}}</dt><dd>{{v??'—'}}</dd></div></dl>
           </div>
@@ -667,6 +801,7 @@
         </div>
         <div class="footerActions" v-else-if="!admin">
           <a v-if="draft.buy&&status(draft).key==='yes'" class="button" :href="'/go/'+Number(draft.id)" rel="noreferrer" target="_blank">购买</a>
+          <button v-if="subscribed.has(+draft.id)" class="button" :disabled="busy||loading" @click="chooseRule(draft.id)">设置提醒</button>
           <button class="button" :disabled="busy" @click="act('favorite',draft.id)">{{faved.has(+draft.id)?'取消收藏':'收藏套餐'}}</button>
           <button class="button primary" :disabled="busy||!subscribed.has(+draft.id)&&(+draft.allow_sub===0||+db.settings.allow_sub===0)" @click="act('subscribe',draft.id)">{{subscribed.has(+draft.id)?'取消订阅':'订阅补货'}}</button>
         </div>

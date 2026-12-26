@@ -98,13 +98,13 @@ final class NoticeCenter
         }
         if (!in_array($kind, ['restock', 'price'], true) || !in_array($scope, ['site', 'personal'], true)
             || ($scope === 'site' && $kind !== 'restock')) {
-            throw new Bad('站点接收和公共渠道仅支持公开补货，降价提醒只发给个人订阅者。');
+            throw new Bad('全站补货提醒只通知公开套餐补货。要预览降价消息，请在个人渠道选择「个人订阅提醒」。');
         }
         $stored = NoticeConfig::merge($code, Delivery::siteConfig(), $data['fields'] ?? [], $data['clear'] ?? []);
         $profile = self::profile($user);
         $target = $data['target'] ?? '';
         if (!is_string($target) || strlen($target) > 254) {
-            throw new Bad('临时接收信息格式不正确。');
+            throw new Bad('临时收件信息格式不正确。');
         }
         $provided = $scope === 'personal' && trim($target) !== '';
         if ($provided) {
@@ -139,16 +139,21 @@ final class NoticeCenter
         if ($kind === 'price') {
             $checks[] = '使用模拟年付价格 129 → 99，未查询订阅者的降价条件';
         }
-        $checks[] = $check['configured'] ? '站点配置格式通过，未验证联网或凭据有效性' : '站点配置不完整，仅预览文案';
+        $checks[] = $check['message'];
         if ($scope === 'personal') {
-            $who = $provided ? '临时接收信息' : '当前账户接收信息';
-            $checks[] = $check['personal_ready'] ? $who . '格式通过'
-                : $who . '缺失、格式不符或渠道未配置，未验证接收端';
-        } elseif ($personal) {
-            $checks[] = $check['site_ready'] ? '站点接收地址格式通过' : '站点接收地址未配置或格式不符';
-            if (!$check['site_enabled']) {
-                $checks[] = '独立站点接收已关闭';
+            $checks[] = '个人订阅提醒：只发给订阅该套餐且符合提醒条件的人';
+            if ($check['configured']) {
+                $who = $provided ? '临时收件信息' : '当前账号的收件信息';
+                $checks[] = $who . ($check['personal_ready'] ? '格式正确' : '未填写或格式有误');
             }
+        } elseif ($personal) {
+            if (!$check['site_enabled']) {
+                $checks[] = '全站补货提醒已关闭，不影响个人订阅提醒';
+            } elseif ($check['configured']) {
+                $checks[] = $check['site_ready'] ? '全站补货提醒的收件信息格式正确' : '请检查全站补货提醒的收件信息';
+            }
+        } else {
+            $checks[] = '公共渠道只发送全站补货提醒，不发送个人订阅提醒';
         }
         if (!$enabled) {
             $checks[] = '渠道尚未启用';
@@ -156,10 +161,10 @@ final class NoticeCenter
         if (!Delivery::permits(Delivery::policy(), $kind)) {
             $checks[] = '现行通知策略会跳过该事件';
         }
-        $checks[] = '仅本地模拟，不保存草稿、不入队、不发送';
+        $checks[] = '仅预览文案和检查格式，不验证凭据、不保存、不入队、不发送';
         return [
             'simulation' => true, 'title' => $kind === 'price' ? '套餐降价提醒' : '套餐补货提醒',
-            'body' => $body, 'message' => '预演完成，未发送。', 'checks' => $checks,
+            'body' => $body, 'message' => '预览完成，未发送。', 'checks' => $checks,
             'configured' => $check['configured'], 'personal_ready' => $check['personal_ready'], 'site_ready' => $check['site_ready'],
         ];
     }

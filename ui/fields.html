@@ -10,10 +10,14 @@
     </div>
     <div class="info" v-if="scene==='discover'"><v-icon name="InfoFilled"/><div><strong>{{txt(byVendor[draft.id]?.name)}}</strong> · 仅预览公开目录，不自动添加或发布。<br>允许域名：{{byVendor[draft.id]?.domains}}</div></div>
     <div class="info" v-if="scene==='channels'"><v-icon name="Operation"/><a class="text" href="/manage">前往扩展管理配置渠道凭据 →</a></div>
-    <div class="info" v-if="scene==='profile'"><v-icon name="Operation"/><a class="text" href="/preferences">前往订阅偏好设置降价提醒 →</a></div>
+    <div class="profileLink" v-if="scene==='profile'"><div><h2>个人订阅提醒</h2><small>在这里设置接收方式和免打扰时段。补货、降价和价格上限可按套餐设置。</small></div><a class="text" href="#preferences" @click.prevent="go('preferences')">订阅偏好 <v-icon name="Right"/></a></div>
     <div class="info" v-if="scene==='profile'"><v-icon name="Lock"/>星号代表已绑定的资料，保持原样不会修改。清空字段将解除绑定。</div>
-    <div v-if="scene==='system'" class="info"><v-icon name="Lock"/>保存检测频率不会立即启动任务。实际检测时间取决于计划任务和商家响应速度。</div>
-    <section v-if="scene==='system'" class="fieldGroup tierPolicy" aria-label="分级监控设置">
+    <div v-if="scene==='system'" class="info"><v-icon name="Clock"/>监控开关、检测频率和宝塔接入已集中到<button class="text" type="button" @click="go('schedule')">定时任务 →</button></div>
+    <div v-if="scene==='schedule'" class="clockSwitch">
+      <div><label for="clock-enabled">允许监控任务</label><small>关闭后暂停自动检测，保留现有间隔。修改后请保存。</small></div>
+      <el-switch id="clock-enabled" aria-label="允许监控任务" v-model="editing.monitor_enabled" :active-value="1" :inactive-value="0" :disabled="busy||loading" @change="dirty=true"/>
+    </div>
+    <section v-if="scene==='schedule'" class="fieldGroup tierPolicy" aria-label="分级监控设置">
       <div class="tierHeader">
         <h3>分级监控</h3>
         <div class="tierModes" role="group" aria-label="检测模式">
@@ -21,12 +25,12 @@
             :aria-pressed="editing.tier_enabled===value" @click="editing.tier_enabled=value;dirty=true">{{caption}}</button>
         </div>
       </div>
-      <div v-if="!editing.monitor_enabled" class="tierPaused" role="status">监控总开关已关闭。开启下方「允许监控任务」后，计划任务才会执行。</div>
-      <p v-if="editing.tier_enabled">同一轮只读一次搬瓦工标准目录。库存变化、状态未知、目录缺失或异常时，回到购买页复核；距上次购买页实测满 24 小时也会复核。</p>
+      <div v-if="!editing.monitor_enabled" class="tierPaused" role="status">监控总开关已关闭。打开上方开关并保存后，才会检查到期套餐。</div>
+      <p v-if="editing.tier_enabled">优先查看商家目录。库存变化、信息不全或距离上次复核满 24 小时时，再到购买页确认。</p>
       <p v-else>已切换为商家设置的固定间隔。下方四个库存间隔仍可编辑，切回「按级别」后生效。</p>
       <div v-for="g in tierGroups" :key="g.title" class="tierBlock">
         <div class="tierHeading"><b>{{g.title}}</b><small>间隔 {{g.min}}–{{g.max}} 分钟</small></div>
-        <small v-if="g.min===60" class="tierDesc">两项任务均需在商家目录设置中开启「随调度检查」。此开关不影响库存初筛。</small>
+        <small v-if="g.min===60" class="tierDesc">两项均需开启商家目录的「随调度检查」，并单独接入上方的「定时发现新套餐」。不影响库存初筛。</small>
         <div class="tierGrid">
           <div v-for="[k,caption,fallback,note] in g.slots" :key="k" class="tierItem">
             <div><label :for="'edit-system'+k">{{caption}}</label><small :id="k+'-note'">{{note}}</small></div>
@@ -52,7 +56,7 @@
         </tbody></table></div>
       </template>
     </template>
-    <section class="fieldGroup" v-for="g in fieldGroups" :key="g.title">
+    <section class="fieldGroup" v-for="g in (scene==='schedule'?[]:fieldGroups)" :key="g.title">
       <h3>{{g.title}}</h3>
       <div class="fields">
         <section v-for="k in g.keys" :key="k" :class="{wide:long.has(k),toggle:flags.has(k)}">

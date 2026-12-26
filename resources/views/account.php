@@ -3,7 +3,7 @@
 <?php if($error):?><p class="danger"><?=e($error)?></p><?php endif?>
 <form method="post"><input type="hidden" name="_token" value="<?=e($csrf)?>">
 <label>用户名<input required name="name" autocomplete="username"></label>
-<?php if(!$reg):?><label>一次性恢复码<input required name="recovery" type="password" autocomplete="off"></label><p>请使用在用户中心保存的恢复码。重设后，旧设备将全部退出。</p><?php endif?>
+<?php if(!$reg):?><label>一次性恢复码<input required name="recovery" type="password" autocomplete="off"></label><p>请输入此前在「用户中心 → 密码恢复」生成的恢复码。重设后，旧设备将全部退出。</p><?php endif?>
 <?php $min=\App\PasswordPolicy::MIN_LENGTH; ?>
 <label>新密码（至少 <?= $min ?> 个字符）<input required name="password" type="password" minlength="<?= $min ?>" autocomplete="new-password"></label>
 <label>再次输入密码<input required name="repeat" type="password" minlength="<?= $min ?>" autocomplete="new-password"></label>

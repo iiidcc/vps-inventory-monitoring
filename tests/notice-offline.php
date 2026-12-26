@@ -75,6 +75,24 @@ foreach (array_keys(NoticeConfig::NAMES) as $code) {
     $item = NoticeConfig::describe($code, $keys, Fixture::$profile, true);
     $check($item['configured'] && $item['site_ready'] && $item['site_enabled'], $code . ' configured');
     $check($item['personal_ready'] === isset(Delivery::PERSONAL[$code]), $code . ' scope');
+    $fields = array_column($item['fields'], null, 'key');
+    $target = 'site_' . $code;
+    $toggle = $target . '_enabled';
+    if (isset(Delivery::PERSONAL[$code])) {
+        $check($fields[$toggle]['label'] === '全站补货提醒' && str_contains($fields[$toggle]['hint'], '无需订阅')
+            && str_contains($fields[$target]['label'], '全站补货'), $code . ' optional public restock labels');
+        $withoutSite = NoticeConfig::merge($code, $keys, [], [$target]);
+        $subOnly = NoticeConfig::describe($code, $withoutSite, Fixture::$profile, true);
+        $check($subOnly['configured'] && $subOnly['personal_ready'] && !$subOnly['site_enabled']
+            && !$subOnly['site_ready'], $code . ' subscriptions work without a public destination');
+        $bad(fn () => NoticeConfig::merge($code, $withoutSite, [$toggle => '1'], []));
+    } else {
+        $check(!isset($fields[$toggle]) && str_contains($item['message'], '全站补货提醒'), $code . ' public only');
+    }
+    if ($code === 'email') {
+        $check($fields['smtp_from']['label'] === '发件邮箱' && $fields['site_email']['label'] === '全站补货收件邮箱'
+            && str_contains($item['message'], 'SMTP 发件'), 'mail sender and recipient are distinct');
+    }
     foreach ($item['fields'] as $field) {
         $check(!$field['secret'] || $field['value'] === '', $code . ' redaction');
     }
@@ -116,7 +134,17 @@ foreach (array_keys(NoticeConfig::NAMES) as $code) {
     $sample = $preview->invoke(null, ['channel' => $code, 'scope' => 'site', 'product_id' => 6], (object) ['profile' => 'active']);
     $check($sample['simulation'] && $sample['configured'] && $sample['site_ready']
         && str_ends_with($sample['body'], '/go/6') && !str_contains(json_encode($sample), $key), $code . ' preview');
+    $check(str_contains(implode(' ', $sample['checks']), '全站补货提醒'), $code . ' public restock preview scope');
+    if (isset(Delivery::PERSONAL[$code])) {
+        $sample = $preview->invoke(null, ['channel' => $code, 'scope' => 'personal', 'kind' => 'price'], (object) ['profile' => 'active']);
+        $check($sample['personal_ready'] && str_contains(implode(' ', $sample['checks']), '个人订阅提醒'),
+            $code . ' personal price preview scope');
+    }
 }
+$sample = $preview->invoke(null, ['channel' => 'email', 'scope' => 'site', 'clear' => ['site_email']], (object) ['profile' => 'active']);
+$check($sample['personal_ready'] && !$sample['site_ready']
+    && str_contains(implode(' ', $sample['checks']), '全站补货提醒已关闭'), 'disabled public target does not block personal email');
+$bad(fn () => $preview->invoke(null, ['channel' => 'email', 'scope' => 'site', 'kind' => 'price'], (object) ['profile' => '']));
 $sample = $preview->invoke(null, ['channel' => 'email', 'target' => 'once@example.invalid',
     'kind' => 'price', 'templates' => ['price' => '{old_price} 降至 {price}']], (object) ['profile' => '']);
 $check($sample['personal_ready'] && !str_contains(json_encode($sample), 'once@')

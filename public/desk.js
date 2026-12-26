@@ -14,7 +14,7 @@ const unapprovedUrl=s=>/(?:[a-z][a-z0-9+.-]*:\/\/|\/\/|(?:mailto|tel|data|javasc
 const labels = {
     logo_path:'站点 Logo 路径',favicon_path:'网站图标路径',icp_number:'备案号',campaign_start:'活动开始时间',campaign_end:'活动结束时间',show_filters:'显示高级筛选',columns:'首页表格字段与顺序',
     go_seconds:'跳转等待秒数',go_title:'跳转页标题',go_note:'跳转说明',pushplus:'PushPlus',
-    enabled:'启用',monitor:'检测库存',visible:'首页展示',notify:'补货提醒偏好',allow_sub:'允许订阅',hot:'热销标签',featured:'推荐标签',notices:'接收补货通知',
+    enabled:'启用',monitor:'检测库存',visible:'首页展示',notify:'补货提醒偏好',allow_sub:'允许订阅',hot:'热销标签',featured:'推荐标签',notices:'开启个人订阅提醒',
     show_coupon:'显示优惠码',show_announcement:'显示活动公告',show_links:'显示推荐及教程',show_soldout:'显示缺货套餐',show_vendors:'显示商家筛选',show_user:'显示用户中心入口',show_time:'显示上次检测时间',
     register_open:'开放用户注册',captcha_enabled:'启用算术验证码',monitor_enabled:'允许监控任务',allow_submit:'允许用户提交套餐',
     path:'目录数组路径',idField:'编号字段',nameField:'名称字段',vendor_id:'所属商家',name:'名称',pid:'产品编号 PID',slug:'网址别名 slug',sort:'排序权重',price_extra:'其他价格',vurl:'检测地址',buy:'购买地址 / AFF',ceping:'测评地址',rule_json:'检测规则 JSON',
@@ -50,25 +50,28 @@ const forms={
     discover:[group('公开 JSON 目录','url path idField nameField')],
     vendor:[group('商家信息','name slug website description coupon aff sort'),group('检测策略','adapter interval_sec timeout_sec retries domains rule_json'),group('商家开关','enabled visible monitor notify')],
     user:[group('账号权限','name role password enabled')],
-    profile:[group('我的接收方式','email telegram bark serverchan pushplus quiet notices')],
+    profile:[group('接收设置','notices quiet'),group('接收方式','email telegram bark serverchan pushplus')],
     password:[group('修改登录密码','current password again')],
     submit:[group('提交新套餐','name url note')],
     bulk:[group('仅修改勾选的字段','vendor_id sort rule_json enabled visible monitor allow_sub notify hot featured')],
     settings:[group('首页信息','title footer announcement coupon_url coupon discount coupon_year note'),group('品牌与活动','logo_path favicon_path icp_number campaign_start campaign_end'),group('购买跳转页','go_title go_seconds go_note'),group('推荐与社交','recommend_url tutorial_url group_label group_url'),group('页脚链接','footer_link_1 footer_link_2 footer_link_3'),group('显示开关','show_coupon show_announcement show_links show_soldout show_vendors show_user show_time show_filters'),group('表格列','columns'),group('搜索引擎','seo_title seo_keywords seo_description')],
-    system:[group('监控与提交','monitor_enabled allow_sub allow_submit'),group('账号与登录','register_open captcha_enabled')]
+    schedule:[group('库存检测','monitor_enabled')],
+    system:[group('订阅与提交','allow_sub allow_submit'),group('账号与登录','register_open captcha_enabled')]
 };
 const flags=new Set('enabled monitor visible notify allow_sub hot featured notices show_coupon show_announcement show_links show_soldout show_vendors show_user show_time show_filters monitor_enabled allow_submit register_open captcha_enabled'.split(' '));
 const long=new Set('go_note columns vurl buy ceping rule_json domains announcement coupon_url footer website description url note seo_description recommend_url tutorial_url group_url footer_link_1 footer_link_2 footer_link_3 notification_template channels remark'.split(' '));
 const textArea=new Set('go_note rule_json description announcement note seo_description notification_template remark'.split(' '));
 const numbers=new Set('go_seconds sort interval_sec timeout_sec retries'.split(' '));
 const pages=admin?[
-    ['工作台',['overview','总览','DataBoard'],['runs','监控运行看板','TrendCharts'],['checks','检测记录','Monitor'],['events','库存变化','TrendCharts'],['history','补货日历','Calendar'],['prices','价格历史','PriceTag']],
+    ['工作台',['overview','总览','DataBoard'],['runs','监控运行看板','TrendCharts'],['schedule','定时任务','Clock'],['checks','检测记录','Monitor'],['events','库存变化','TrendCharts'],['history','补货日历','Calendar'],['prices','价格历史','PriceTag']],
     ['资源管理',['products','套餐管理','Box'],['discovery','发现套餐','Search'],['vendors','商家管理','Shop'],['statistics','推广统计','DataAnalysis'],['trash','回收站','Delete']],
     ['用户与内容',['users','用户管理','User'],['guests','游客订阅','Message'],['submissions','提交审核','DocumentChecked'],['settings','首页管理','House'],['channels','通知中心','Bell'],['alerts','投递记录','Message']],
     ['系统',['system','系统设置','Setting'],['audit','操作日志','Clock'],['password','账号安全','Key']]
 ]:[
-    ['个人中心',['overview','我的概览','DataBoard'],['products','浏览套餐','Box'],['prices','价格历史','PriceTag'],['subscriptions','我的订阅','Bell'],['favorites','我的收藏','Star'],['events','库存变化','TrendCharts'],['history','补货日历','Calendar'],['messages','消息中心','Message']],
-    ['账号',['submissions','我的提交','DocumentChecked'],['profile','通知偏好','Setting'],['password','账号安全','Key']]
+    ['个人中心',['overview','我的概览','DataBoard'],['products','浏览套餐','Box'],['favorites','我的收藏','Star'],['submissions','我的提交','DocumentChecked']],
+    ['订阅与提醒',['subscriptions','我的订阅','Bell'],['preferences','订阅偏好','Operation'],['profile','通知偏好','Setting'],['messages','消息中心','Message']],
+    ['套餐动态',['events','库存变化','TrendCharts'],['history','补货日历','Calendar'],['prices','价格历史','PriceTag']],
+    ['账号安全',['password','修改密码','Key'],['sessions','登录与设备','Monitor'],['recover','密码恢复','Lock']]
 ];
 const pageMap=Object.fromEntries(pages.flatMap(([g,...ps])=>ps.map(([key,title,icon])=>[key,{g,title,icon}])));
 const labelsForAction={discover:'目录设置',vendor:'商家',product:'套餐',user:'用户',submit:'新套餐',bulk:'批量编辑',import:'导入套餐',detail:'套餐详情'};
@@ -106,6 +109,7 @@ const guestBlank=()=>({
 mount({
  data:()=>({
     guest:guestBlank(),guestChannels,guestStatuses,
+    ruleId:0,deviceLog:null,deviceAbort:null,recoveryCode:'',
     admin,name,role,passwordMin:8,columnsMap,options,labels,hints,forms,flags,long,textArea,numbers,pages,pageMap,labelsForAction,tierGroups,
     runData:null,runLoading:false,runAbort:null,runTimer:null,runPick:null,runMetric:'elapsed_ms',runError:'',
     findShop:'',findStatus:'all',findSelection:[],isCopy:false,autoNote:'',autoValues:{},
@@ -272,13 +276,26 @@ mount({
     byId(){return Object.fromEntries(this.db.products.map(p=>[p.id,p]))},
     byVendor(){return Object.fromEntries(this.db.vendors.map(v=>[v.id,v]))},
     subscribed(){return new Set(this.db.subscriptions.map(Number))},
+    ruleItems(){return this.historyProducts.filter(p=>this.found(p.name,p.pid,p.id,this.byVendor[p.vendor_id]?.name))},
+    ruleProduct(){return this.subscribed.has(this.ruleId)?this.byId[this.ruleId]:null},
+    ruleNote(){
+        if(!+this.db.profile.notices)return '个人订阅提醒已关闭，保存规则不会自动开启。';
+        if(!this.delivery)return '当前不发送外部通知，仍可保存套餐偏好。';
+        const {channels,enabled}=this.db.preferences;
+        const selected=this.inline.channels.length?this.inline.channels:Object.keys(channels);
+        if(!selected.some(k=>this.db.profile[channels[k]]))return '请先在通知偏好中填写所选渠道的接收信息。';
+        if(!selected.some(k=>this.db.profile[channels[k]]&&enabled.includes(k)))return '所选且已绑定的渠道暂未开放。';
+        if(!+this.ruleProduct.notify||!+this.byVendor[this.ruleProduct.vendor_id]?.notify)return '商家或套餐暂未开放提醒。';
+        return '实际发送还受站点投递设置和免打扰时段限制。';
+    },
+    onSessions(){return this.ready&&!admin&&this.page==='sessions'},
     faved(){return new Set(this.db.favorites.map(Number))},
     unlisted(){
         if(admin||!['favorites','subscriptions'].includes(this.page))return [];
         return this.db[this.page].filter(id=>!this.byId[id]);
     },
     productPage(){return ['products','subscriptions','favorites','trash','statistics'].includes(this.page)},
-    inlinePage(){return ['settings','system','profile','password'].includes(this.page)},
+    inlinePage(){return ['settings','system','schedule','profile','password'].includes(this.page)},
     rows(){
         let list=this.page==='trash'?this.removed:this.list;
         if(this.page==='subscriptions')list=list.filter(p=>this.subscribed.has(+p.id));
@@ -373,6 +390,10 @@ mount({
     metrics(){let h=this.db.health;return [['PHP',h.php],['数据库',h.db],['最近检测',h.last],['检测记录',h.checks],['库存事件',h.events],['通知投递',this.delivery?'已启用':'投递关闭']]}
  },
  watch:{
+    onSessions(show){
+        if(show)this.readSessions();
+        else{this.deviceAbort?.abort();this.deviceAbort=null;this.deviceLog=null}
+    },
     onGuests(show){
         if(show)this.fetchGuests();
         else{this.guest.abort?.abort();this.guest=guestBlank()}
@@ -383,18 +404,82 @@ mount({
         else{this.runStop();this.runPick=null;this.runData=null;this.runError=''}
     },
     findShop(){this.resetSelection();this.q='';this.findStatus='all';this.err=''},findStatus:'resetSelection',q:'resetSelection',state:'resetSelection',vendor:'resetSelection'},
- beforeUnmount(){this.guest.abort?.abort();this.runStop();document.removeEventListener('visibilitychange',this.runVisibility)},
+ beforeUnmount(){this.guest.abort?.abort();this.deviceAbort?.abort();this.runStop();document.removeEventListener('visibilitychange',this.runVisibility)},
  mounted(){
     document.addEventListener('notice-center-dirty',e=>{if(this.noticePage)this.dirty=!!e.detail});
     document.addEventListener('notice-center-saved',()=>{if(this.noticePage&&!this.dirty)this.reload()});
     document.addEventListener('visibilitychange',this.runVisibility);
     try{this.dark=localStorage.getItem('deskTheme')==='night'}catch{}
     this.syncTheme();
-    window.addEventListener('hashchange',()=>this.route());
+    window.addEventListener('hashchange',async()=>{
+        if(!admin&&['profile','preferences','recover'].includes(this.page)&&!await this.allowLeave()){
+            history.replaceState(null,'','#'+this.page);return;
+        }
+        this.route();
+    });
+    window.addEventListener('pagehide',()=>{this.recoveryCode=''});
     window.addEventListener('beforeunload',e=>{if(this.dirty){e.preventDefault();e.returnValue=''}});
-    this.reload().then(ok=>{if(ok&&idFromQuery&&this.byId[idFromQuery]&&!admin)this.open('detail',this.byId[idFromQuery])});
+    this.reload().then(ok=>{if(ok&&!location.hash&&idFromQuery&&this.byId[idFromQuery]&&!admin)this.open('detail',this.byId[idFromQuery])});
  },
  methods:{
+    ruleDraft(id){
+        const r=this.db.preferences?.rules[id]||{};
+        return {restock:+(r.restock??1),price_drop:+(r.price_drop??0),period:r.period||'yearly',
+            threshold:String(r.threshold??'').replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,''),
+            channels:(r.channels||'').split(',').filter(Boolean)};
+    },
+    ruleSummary(id){
+        const r=this.ruleDraft(id);
+        return [r.restock?'补货':'',r.price_drop?'任意降价':r.threshold?'降至 '+r.threshold:''].filter(Boolean).join(' · ')||'提醒已关闭';
+    },
+    async chooseRule(id,select){
+        if(select)select.value=String(this.ruleId);
+        if(admin||!this.subscribed.has(+id)||!this.byId[id]||this.busy||this.loading)return;
+        if(this.page!=='preferences'){
+            this.ruleId=+id;
+            await this.go('preferences');return;
+        }
+        if(this.ruleId===+id||!await this.allowLeave())return;
+        this.ruleId=+id;this.inline=this.ruleDraft(id);this.err='';this.dirty=false;
+    },
+    async saveRule(){
+        if(admin||!this.ruleProduct||!this.dirty||this.busy||this.loading)return;
+        const id=this.ruleId,values=clone(this.inline);
+        this.busy=true;this.err='';
+        try{
+            await this.request('/workspace',{op:'subscription',id,...values});
+            this.db.preferences.rules[id]={...values,channels:values.channels.join(',')};
+            this.inline=this.ruleDraft(id);this.dirty=false;msg.success('已保存此套餐的订阅偏好');
+        }catch(e){this.err=e.message}finally{this.busy=false}
+    },
+    async readSessions(){
+        if(!this.onSessions||this.deviceAbort||this.busy)return;
+        const control=new AbortController();
+        this.deviceAbort=control;this.err='';
+        try{
+            const data=await this.request('/api/desk?section=sessions',null,control.signal);
+            if(!control.signal.aborted)this.deviceLog=data;
+        }catch(e){if(!control.signal.aborted)this.err=e.message}
+        finally{if(this.deviceAbort===control)this.deviceAbort=null}
+    },
+    async revokeDevice(device){
+        if(!this.onSessions||device.current||this.busy||this.deviceAbort||!await confirm('确认让这台 '+device.client+' 设备退出登录？'))return;
+        this.busy=true;this.err='';
+        try{
+            await this.request('/workspace',{op:'revoke',id:device.id});
+            if(this.deviceLog)this.deviceLog.devices=this.deviceLog.devices.filter(d=>d.id!==device.id);
+            msg.success('已让该设备退出登录');
+        }catch(e){if(this.onSessions)this.err=e.message}finally{this.busy=false}
+    },
+    async generateRecovery(form){
+        if(admin||this.busy||this.loading||this.recoveryCode||!await confirm('生成新恢复码后，原恢复码立即失效。确认生成？'))return;
+        if(this.page!=='recover')return;
+        this.busy=true;this.err='';
+        try{
+            const result=await this.request('/workspace',{op:'recovery',password:form.elements.password.value});
+            this.recoveryCode=result.code;this.dirty=true;
+        }catch(e){this.err=e.message}finally{form.reset();this.busy=false}
+    },
     refreshNotices(){document.dispatchEvent(new Event('notice-center-refresh'))},
     async markInbox(state,items){
         if(this.busy||!items.length||admin)return;
@@ -543,7 +628,7 @@ mount({
         return this.owner||(scope!=='owner'&&(Array.isArray(caps)?caps.includes(scope):!!caps[scope]));
     },
     canVisit(key){
-        if(key==='guests')return admin&&this.ready&&(this.db.owner===true||+this.db.owner===1);
+        if(key==='guests'||key==='schedule')return admin&&this.ready&&(this.db.owner===true||+this.db.owner===1);
         if(key==='runs')return admin&&this.ready&&(this.db.owner===true||+this.db.owner===1||this.db.caps?.includes?.('monitor')||!!this.db.caps?.monitor);
         if(!admin)return true;
         const scope=({discovery:'monitor',settings:'content',users:'users',audit:'reports',statistics:'reports',submissions:'reviews',channels:'owner',system:'owner',alerts:'owner'})[key];
@@ -694,16 +779,25 @@ mount({
     },
     title(id){return txt(this.byId[id]?.name)||'套餐 #'+id},
     route(filter=''){
+        this.recoveryCode='';
         this.cancelRisk();this.inboxView='all';this.currentPage=1;this.findStatus='all';this.findSelection=[];this.page=this.canVisit(hash())?hash():'overview';this.mobile=false;this.drawer=false;this.q='';this.vendor='';this.state=filter;this.selected=[];this.err='';this.dirty=false;this.resetForm();window.scrollTo(0,0);
     },
+    async allowLeave(){
+        if(!admin&&this.busy&&['preferences','recover','sessions'].includes(this.page))return false;
+        return !this.dirty||await confirm(this.recoveryCode?'离开后将无法再次查看此恢复码。已妥善保存？':'未保存的内容会丢失，确认离开？');
+    },
     async go(page,filter=''){
-        if(!this.canVisit(page)||this.dirty&&!await confirm('未保存的内容会丢失，确认离开？'))return;
+        if(!this.canVisit(page)||!await this.allowLeave())return;
         if(location.hash!=='#'+page)history.pushState(null,'','#'+page);this.route(filter);
     },
     resetForm(){
+        if(!admin&&this.page==='preferences'){
+            if(!this.ruleProduct)this.ruleId=+(this.historyProducts[0]?.id||0);
+            this.inline=this.ruleDraft(this.ruleId);this.err='';return;
+        }
         const data=this.page==='profile'?this.db.profile:this.db.settings;
         this.inline=this.page==='password'?{}:Object.fromEntries((forms[this.page]||[]).flatMap(g=>g.keys).map(k=>[k,flags.has(k)?Number(!!+data[k]):data[k]??'']));
-        if(this.page==='system'){
+        if(this.page==='schedule'){
             this.inline.tier_enabled=Number(!!+(data.tier_enabled??1));
             for(const g of tierGroups)for(const [k,,fallback] of g.slots)this.inline[k]=Number(data[k]??fallback);
         }
@@ -730,7 +824,7 @@ mount({
             if(!this.canVisit(this.page)){this.page='overview';history.replaceState(null,'','#overview')}
             if(!admin&&this.historyId&&!this.subscribed.has(+this.historyId)){this.historyId='';this.historyMonth='';this.historyDay=''}
             this.last=new Date().toLocaleTimeString('zh-CN',{hour12:false});this.error='';
-            this.selected=[];this.findSelection=[];this.resetForm();this.dirty=false;return true;
+            this.selected=[];this.findSelection=[];this.resetForm();this.dirty=false;if(this.showClock)this.checkClock();return true;
         }catch(e){this.error=e.message;return false}finally{this.loading=false}
     },
     async execute(payload,close=false){
@@ -780,7 +874,7 @@ mount({
     async cancel(){if(!this.busy&&(!this.dirty||await confirm('放弃当前未保存的修改？'))){this.dirty=false;this.drawer=false;this.err=''}},
     async save(event,saveRule=false){
         const kind=this.scene;const data=clone(this.editing);this.err='';
-        const scope=({product:'catalog',vendor:'catalog',bulk:'catalog',import:'catalog',discover:'monitor',user:'owner',channels:'owner',settings:'content',system:'owner'})[kind];
+        const scope=({product:'catalog',vendor:'catalog',bulk:'catalog',import:'catalog',discover:'monitor',user:'owner',channels:'owner',settings:'content',system:'owner',schedule:'owner'})[kind];
         if(scope&&!this.can(scope)){msg.error('当前账号没有保存权限。');return}
         try{
             if(kind==='discover'){
@@ -797,7 +891,7 @@ mount({
                 this.discoveries=null;this.catalogMessage='';
                 await this.execute({action:'discover',...data});return;
             }
-            if(kind==='system'){
+            if(kind==='schedule'){
                 for(const {slots,min,max} of tierGroups)for(const [k,label] of slots){
                     if(!Number.isInteger(data[k])||data[k]<min||data[k]>max)throw Error(label+'间隔应为 '+min+'–'+max+' 分钟的整数。');
                 }
@@ -827,7 +921,7 @@ mount({
             }
             if(kind==='submit'){await this.execute({action:kind,...data},true);return}
             if(kind==='user'&&data.id&&!data.password)delete data.password;
-            await this.execute({action:['system','channels'].includes(kind)?'settings':kind,data},this.drawer);
+            await this.execute({action:['system','schedule','channels'].includes(kind)?'settings':kind,data},this.drawer);
         }catch(e){this.err=e.message;msg.error(e.message)}
     },
     channelList(){return String(this.inline.channels||'').split(',').map(x=>x.trim()).filter(Boolean)},

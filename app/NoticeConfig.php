@@ -10,7 +10,7 @@ use InvalidArgumentException as Bad;
 final class NoticeConfig
 {
     public const NAMES = [
-        'tg' => 'Telegram 私聊', 'ft' => 'Server 酱', 'email' => '邮件 SMTP', 'bark' => 'Bark',
+        'tg' => 'Telegram 私聊', 'ft' => 'Server 酱', 'email' => '电子邮件', 'bark' => 'Bark',
         'pushplus' => 'PushPlus', 'tg_channel' => 'Telegram 频道', 'wecom' => '企业微信',
         'dingtalk' => '钉钉', 'feishu' => '飞书', 'webhook' => '自定义 Webhook',
     ];
@@ -22,29 +22,32 @@ final class NoticeConfig
         'restock' => "{商家名称} · {套餐名称} 有货啦！\n购买地址：{go}",
         'price' => Delivery::PRICE_TEMPLATE,
     ];
-    private const SITE_LABELS = [
-        'tg' => 'Telegram Chat ID', 'ft' => 'Server 酱 SendKey', 'email' => '接收邮箱',
-        'bark' => '设备 Key', 'pushplus' => 'PushPlus Token',
+    private const SITE_TARGETS = [
+        'tg' => ['全站补货 Chat ID', '填接收公开补货消息的聊天 ID，不是机器人的 Bot Token。'],
+        'ft' => ['全站补货 SendKey', '填接收公开补货消息的 Server 酱账号的 SendKey。'],
+        'email' => ['全站补货收件邮箱', '填接收公开补货邮件的地址，不是 SMTP 发件设置。'],
+        'bark' => ['全站补货设备 Key', '填接收公开补货消息的 Bark 设备密钥，不要填完整网址。'],
+        'pushplus' => ['全站补货 Token', '填接收公开补货消息的 PushPlus 账号的 Token。'],
     ];
 
     private static function schema(string $channel): array
     {
         $fields = match ($channel) {
-            'tg', 'tg_channel' => ['telegram_token' => ['Bot Token', '私聊与频道共用，格式为数字:令牌', true]],
+            'tg', 'tg_channel' => ['telegram_token' => ['机器人令牌（Bot Token）', '用于发送消息，格式为“数字:令牌”。私聊和频道共用，修改会影响两者。', true]],
             'email' => [
-                'smtp_host' => ['SMTP 主机', '公网域名，如 smtp.example.com；站点与环境参数不混用', true, false],
-                'smtp_port' => ['加密端口', '仅支持证书校验的隐式 TLS', false, false, ['465' => '465 · SMTPS']],
-                'smtp_username' => ['SMTP 用户名', '发件服务的登录账号', true],
-                'smtp_password' => ['SMTP 密码或授权码', '更换 SMTP 主机时必须重填或清除', true],
-                'smtp_from' => ['发件邮箱', '邮件服务已验证的发件地址', true],
+                'smtp_host' => ['SMTP 服务器', '填邮件服务商提供的公网域名，如 smtp.example.com。', true, false],
+                'smtp_port' => ['发件端口', '仅支持 465 端口，使用 TLS 加密并校验证书。', false, false, ['465' => '465 · SMTPS']],
+                'smtp_username' => ['SMTP 用户名', '填登录发件服务的账号。', true],
+                'smtp_password' => ['SMTP 密码或授权码', '更换 SMTP 服务器时，请重新填写或清除此项。', true],
+                'smtp_from' => ['发件邮箱', '填邮件服务商已验证的发件地址。这里填写的邮箱不会自动收到提醒。', true],
                 'smtp_name' => ['发件人名称', '默认：库存提醒', false, false],
             ],
             'ft' => [],
             'bark' => [
-                'bark_host' => ['站点 Bark 主机', '默认 api.day.app；自建域名仅用于站点接收', false, false],
-                'bark_hosts' => ['自建主机白名单', '精确域名，多个用英文逗号分隔。仅 HTTPS 443', false, false],
+                'bark_host' => ['全站补货 Bark 服务器', '可选。默认 api.day.app；自建服务器只用于全站补货提醒，个人订阅提醒仍用官方服务。', false, false],
+                'bark_hosts' => ['自建服务器域名白名单', '使用自建服务器时填写完整域名，多个用英文逗号分隔。仅支持 HTTPS 443。', false, false],
             ],
-            'pushplus' => ['pushplus_topic' => ['站点群组编码', '可选；仅站点补货，个人提醒和验证码从不发群', false]],
+            'pushplus' => ['pushplus_topic' => ['全站补货群组编码', '可选。填写后向指定群组发送全站补货提醒，个人订阅提醒和验证码不会发到群组。', false]],
             'wecom' => ['wecom' => ['群机器人地址', '企业微信官方 HTTPS Webhook 或 Key', true]],
             'dingtalk' => [
                 'dingtalk' => ['群机器人地址', '钉钉官方 HTTPS Webhook 或 access_token', true],
@@ -55,7 +58,7 @@ final class NoticeConfig
                 'feishu_secret' => ['签名密钥', '开启签名校验时填写', false],
             ],
             'webhook' => [
-                'webhook' => ['接收地址', '完整 HTTPS 地址，限公网 443 端口', true],
+                'webhook' => ['全站补货 Webhook 地址', '填接收公开补货消息的完整 HTTPS 地址，限公网 443 端口。', true],
                 'webhook_hosts' => ['域名白名单', '只允许精确域名，多个用英文逗号分隔', true, false],
                 'webhook_format' => ['请求格式', '固定 POST', false, false, ['json' => 'JSON', 'form' => '表单']],
                 'webhook_params' => ['附加参数', '可选 JSON 对象，如 {"source":"stock"}，不能覆盖 title 或 text', false],
@@ -65,12 +68,12 @@ final class NoticeConfig
             default => throw new Bad('请选择有效的通知渠道。'),
         };
         if ($channel === 'tg_channel') {
-            $fields['telegram_channel'] = ['频道 ID', '数字 ID 或 @频道名', true];
+            $fields['telegram_channel'] = ['频道 ID', '填接收公开补货消息的频道数字 ID 或 @频道名。', true];
         }
         if (isset(Delivery::PERSONAL[$channel])) {
-            $fields['site_' . $channel . '_enabled'] = ['站点接收', '独立于个人订阅，仅接收公开补货', false, false,
+            $fields['site_' . $channel . '_enabled'] = ['全站补货提醒', '默认关闭。开启后，无需订阅，符合条件的公开套餐补货时会额外通知下方指定的收件人，不发送降价提醒。', false, false,
                 ['0' => '关闭', '1' => '开启']];
-            $fields['site_' . $channel] = ['站点' . self::SITE_LABELS[$channel], '可选，需开启站点接收才生效；不覆盖用户偏好', false];
+            $fields['site_' . $channel] = [...self::SITE_TARGETS[$channel], false];
         }
         return $fields;
     }
@@ -163,7 +166,7 @@ final class NoticeConfig
         }
         if (isset(Delivery::PERSONAL[$channel]) && !isset($out['site_' . $channel])) {
             if (($values['site_' . $channel . '_enabled'] ?? '') === '1' && !in_array('site_' . $channel, $clear, true)) {
-                throw new Bad('开启站点接收前，请填写独立的站点接收地址。');
+                throw new Bad('开启全站补货提醒前，请填写「' . self::SITE_TARGETS[$channel][0] . '」。只发个人订阅提醒时，请保持关闭。');
             }
             unset($out['site_' . $channel . '_enabled']);
         }
@@ -197,8 +200,12 @@ final class NoticeConfig
             $fields[] = compact('key', 'label', 'hint', 'required', 'secret', 'type', 'value', 'options', 'source')
                 + ['set' => $source !== ''];
         }
-        $message = !$configured ? '站点配置不完整或格式有误' : ($personal
-            ? ($personalReady ? '当前账户接收信息格式通过' : '个人接收信息由订阅者自行填写') : '站点接收配置格式通过');
+        $message = match ($code) {
+            'email' => $configured ? 'SMTP 发件设置格式正确' : '请检查 SMTP 发件设置',
+            'tg' => $configured ? '机器人令牌格式正确' : '请检查机器人令牌',
+            'ft', 'bark', 'pushplus' => '无需单独配置发送服务',
+            default => $configured ? '全站补货提醒设置格式正确' : '请检查全站补货提醒设置',
+        };
         return compact('code', 'enabled', 'configured', 'fields', 'message') + [
             'name' => self::NAMES[$code], 'scope' => $personal ? 'personal' : 'public',
             'personal_ready' => $personalReady, 'site_enabled' => $siteEnabled, 'site_ready' => $siteReady,

@@ -1,0 +1,24 @@
+.clockPanel{padding:20px 24px;margin-bottom:0;min-width:0}
+.clockPanel .clockTitle,.clockPanel .clockSummary,.clockPanel .clockCopy,.clockPanel .clockTitle h2{display:flex;align-items:center;gap:10px}
+.clockPanel .clockTitle{justify-content:space-between}
+.clockPanel .clockTitle h2{color:var(--ink);margin:0;font-size:17px}
+.clockPanel .clockSummary{flex-wrap:wrap;margin:14px 0;gap:8px;font-size:13px}
+.clockPanel .clockSummary strong{padding:4px 10px;font-size:13px;color:var(--warn);background:var(--warn-bg);border-radius:7px}
+.clockPanel .clockSummary strong.good{color:var(--teal);background:var(--positive)}
+.clockPanel .clockStats{display:grid;grid-template-columns:repeat(auto-fit,minmax(162px,1fr));background:var(--soft);gap:14px;padding:14px;border-radius:9px;margin:0}
+.clockPanel dt,.clockPanel p,.clockPanel li,.clockPanel label{font-size:13px;line-height:1.8}
+.clockPanel dt{color:var(--quiet)}
+.clockPanel dd{margin:4px 0 0;color:var(--ink);font-size:14px;font-weight:600}
+.clockPanel summary{padding:13px 0;cursor:pointer;color:var(--ink);font-size:14px;font-weight:600}
+.clockPanel summary span{margin-left:10px;font-size:12px;color:var(--quiet);font-weight:400}
+.clockPanel .clockSetup{border-top:1px solid var(--line)}
+.clockPanel .tierModes{display:inline-flex;flex-wrap:wrap}
+.clockPanel ol{padding-left:22px}
+.clockPanel .clockCopy{margin:5px 0 14px}
+.clockPanel .clockCopy input{min-width:0;flex:1;font:13px/1.5 monospace;padding:8px 10px;background:var(--soft);color:var(--ink);border-radius:8px;border:1px solid var(--edge)}
+.clockPanel .clockWarn{background:var(--warn-bg);color:var(--warn);font-size:13px;padding:10px 12px;border-radius:8px;margin:10px 0}
+@media(max-width:620px){.clockPanel{padding:14px}.clockPanel .clockCopy{align-items:stretch;flex-direction:column}.clockPanel .clockStats{grid-template-columns:1fr 1fr;padding:10px}.clockPanel dd{font-size:13px}.clockPanel .clockStats div{min-width:0}}
+.clockPanel p{margin:12px 0}
+.clockSwitch{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:16px;padding:12px 14px;border:1px solid var(--line);border-radius:9px}
+.clockSwitch label{display:block;font-weight:600;color:var(--ink)}
+.clockSwitch small{display:block;margin-top:4px;color:var(--quiet)}

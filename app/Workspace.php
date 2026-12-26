@@ -7,7 +7,7 @@ use Illuminate\Database\QueryException;
 use InvalidArgumentException as Bad;
 final class Workspace{
     public const DICT=['category'=>'产品分类','region'=>'国家 / 地区','place'=>'机房','route'=>'线路','tag'=>'标签','architecture'=>'架构'];
-    private const PERSONAL=['preferences'=>'订阅规则','sessions'=>'登录与设备','recover'=>'密码恢复'];
+    private const PERSONAL=['preferences'=>'订阅偏好','sessions'=>'登录与设备','recover'=>'密码恢复'];
     private const MANAGEMENT=['reports'=>'运营统计','groups'=>'角色和用户组','catalog'=>'分类与机房','pricing'=>'多周期价格','affiliate'=>'批量推广链接','import'=>'Excel 表格','channels'=>'通知中心','sessions'=>'登录日志','system'=>'运行与版本'];
     private const ROUTE=['subscription'=>'preferences','recovery'=>'recover','revoke'=>'sessions','group'=>'groups','assign'=>'groups','dropgroup'=>'groups','dictionary'=>'catalog','dropdict'=>'catalog','metadata'=>'pricing','aff_preview'=>'affiliate','aff_apply'=>'affiliate','xlsx'=>'import','xlsx_apply'=>'import','preview_notice'=>'channels','prune'=>'system','queue_update'=>'system','cancel_update'=>'system'];
     private static function check($flag,string $msg='请核对填写的内容'):void{if(!$flag)throw new Bad($msg);}
@@ -31,6 +31,8 @@ final class Workspace{
         if($admin)abort_unless(Accounts::owner($u),403);
         $tabs=$admin?self::MANAGEMENT:self::PERSONAL;
         $tab=(string)$r->string('tab',array_key_first($tabs));abort_unless(isset($tabs[$tab]),404);
+        // A form open during an upgrade can still have a one-time receipt to display.
+        if(!$admin&&!session('code')&&!session('info')&&!session('oops'))return redirect('/user#'.$tab);
         if($tab==='channels')return redirect('/admin#channels');
         $products=DB::table('products')->whereNull('deleted_at')->orderByDesc('sort')->orderBy('id');
         if(!$admin)$products->whereIn('id',DB::table('subscriptions')->where('user_id',$u->id)->select('product_id'));
@@ -208,6 +210,7 @@ final class Workspace{
         $a=(string)$r->string('op');$tab=self::ROUTE[$a]??'';abort_unless($tab,422);
         $admin=!in_array($a,['subscription','recovery','revoke'],true);
         if($admin)abort_unless(Accounts::owner($u),403);
+        $json=!$admin&&$r->expectsJson();
         $url=($admin?'/manage':'/preferences').'?tab='.$tab.($a==='metadata'?'&id='.$r->integer('id'):'');
         try{
             if($a==='recovery') {
@@ -218,8 +221,10 @@ final class Workspace{
                 DB::table('audit')->insert(['actor'=>$u->name,'action'=>$a,'detail'=>'#'.$r->integer('id'),'created_at'=>now()]);
                 return $result;
             });
+            if($json)return response()->json(['ok'=>true]+$result)->header('Cache-Control','private, no-store');
             return redirect($url)->with($result);
-        }catch(Bad $e){return redirect($url)->with('oops',$e->getMessage());}
-        catch(QueryException $e){return redirect($url)->with('oops','记录冲突或有关联数据，未提交变更');}
+        }catch(Bad $e){$error=$e->getMessage();}
+        catch(QueryException $e){$error='记录冲突或有关联数据，未提交变更';}
+        return $json?response()->json(['message'=>$error],422):redirect($url)->with('oops',$error);
     }
 }

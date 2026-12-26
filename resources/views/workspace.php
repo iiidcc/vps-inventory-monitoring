@@ -117,6 +117,7 @@ finishOp('保存计费和分类信息');?></article>
 <?php beginOp('xlsx');fieldOp('xlsx','选择工作簿','','file','accept=".xlsx" required');finishOp('校验并预览');?></article>
 <?php elseif($tab==='system'):?>
 <article><h2>版本与调度</h2><p>版本 <?=e($releases['version']??'开发快照')?> · Laravel <?=e(app()->version())?> · PHP <?=e(PHP_VERSION)?></p>
+<p><a href="/admin#schedule">定时任务：查看接入状态、调整检测间隔 →</a></p>
 <p>最近一条库存检测 <?=e($checks??'暂无')?>。通知投递：<?=config('app.alerts_enabled')?'已启用':'已关闭'?> · 待处理任务：<?=e($pending)?></p>
 <?php gridOp(['任务','开始','完成','最近结果'],$tasks->map(fn($r)=>[$r->task,$r->started_at,$r->finished_at,$r->stats]));?></article>
 <?php if(config('app.preview')):?><article><h2>版本更新</h2>

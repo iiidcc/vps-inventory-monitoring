@@ -1,0 +1,57 @@
+<section class="panel clockPanel" aria-label="库存任务运行状态" v-if="showClock">
+  <div class="clockTitle">
+    <h2><v-icon name="Clock"/> 库存任务</h2>
+    <button type="button" class="text" @click="checkClock" :disabled="!!clockRequest"><v-icon name="Refresh" :class="{spin:!!clockRequest}"/> 检查接入</button>
+  </div>
+  <div v-if="clockError" class="clockWarn" role="alert">{{clockError}} 运行状态未更新。</div>
+  <p v-if="!clock&&!clockError">正在检查最近一次运行…</p>
+  <template v-if="clock">
+    <div class="clockSummary" role="status">
+      <strong :class="{good:clockActive&&!clockError}">{{clockError?'状态待确认':clockInfo[0]}}</strong>
+      <span v-if="!clockError">{{clockInfo[1]}}</span>
+    </div>
+    <dl class="clockStats">
+      <div><dt>接入方式</dt><dd>{{clockSource}}</dd></div>
+      <div><dt>最近一次报到</dt><dd>{{clock.seen||'暂无'}}</dd></div>
+      <div><dt>上次到期套餐</dt><dd>{{clock.due==null?'—':clock.due+' 个套餐'}}</dd></div>
+      <div><dt>最近一轮自动检测</dt><dd>{{clock.last||'暂无'}}</dd></div>
+    </dl>
+    <p>每分钟只检查到期的套餐。调整间隔后，下一轮就会使用新设置。
+      <button type="button" class="text" @click="go('runs')">查看运行看板 →</button>
+    </p>
+    <details class="clockSetup" :open="clock.status==='waiting'">
+      <summary>如何接入宝塔？<span>只需设置一次</span></summary>
+      <div v-if="!clock.installed" class="clockWarn">项目根目录缺少 inventory-worker.php，请先补齐安装文件。</div>
+      <div v-else-if="!clockBoot" class="clockWarn">无法生成适合当前目录的 Linux 脚本。请核对安装路径。</div>
+      <template v-else>
+        <p class="clockWarn" v-if="clock.status!=='waiting'">如已有库存任务，请勿重复添加。更换接入方式前，先停用旧任务。</p>
+        <div class="tierModes" role="group" aria-label="宝塔接入方式">
+          <button type="button" :aria-pressed="clockMode==='once'" @click="clockMode='once'">计划任务（推荐）</button>
+          <button type="button" :aria-pressed="clockMode==='daemon'" @click="clockMode='daemon'">进程守护</button>
+        </div>
+        <ol v-if="clockMode==='once'">
+          <li>在宝塔的「计划任务」中添加任务，类型选「Shell 脚本」。</li>
+          <li>名称填「库存监控」，选择网站运行用户（通常为 www），执行周期选每 1 分钟。</li>
+          <li>将下方内容复制到「脚本内容」，保存。稍等一两分钟，查看上方运行状态。</li>
+        </ol>
+        <template v-else>
+          <ol>
+            <li>在宝塔的「进程守护管理器」添加守护进程，选择网站运行用户（通常为 www）。</li>
+            <li>进程数设为 1，复制下方运行目录和启动命令，保存并启动。每分钟自动检查一次。</li>
+            <li>若 PHP 不支持启动子进程，改用「计划任务」即可。更新程序后请重启守护进程。</li>
+          </ol>
+          <label for="clock-dir">运行目录</label>
+          <div class="clockCopy"><input id="clock-dir" readonly :value="clock.dir" @focus="$event.target.select()"><button type="button" class="button" @click="copyClock('clock-dir')">复制目录</button></div>
+        </template>
+        <label for="clock-command">{{clockMode==='once'?'脚本内容':'启动命令'}}</label>
+        <div class="clockCopy"><input id="clock-command" readonly :value="clockBoot" @focus="$event.target.select()"><button type="button" class="button primary" @click="copyClock('clock-command')">复制{{clockMode==='once'?'脚本':'命令'}}</button></div>
+        <p>按网站 PHP 版本和项目路径生成，请核对宝塔中的 PHP 路径。两种方式选一种即可。此脚本只查库存，不执行通知投递、目录发现或清理。</p>
+      </template>
+    </details>
+    <details class="clockSetup" v-if="clock.discover">
+      <summary>定时发现新套餐<span>可选，独立任务</span></summary>
+      <p>只有需要自动发现或更新配置与价格时才添加。先在商家目录打开「随调度检查」，再到宝塔添加一条每小时执行的 Shell 脚本，执行用户与库存任务相同。已有发现任务或统一调度时不要重复添加。</p>
+      <div class="clockCopy"><input id="clock-discover" aria-label="目录发现脚本" readonly :value="clock.discover" @focus="$event.target.select()"><button class="button" type="button" @click="copyClock('clock-discover')">复制发现脚本</button></div>
+    </details>
+  </template>
+</section>

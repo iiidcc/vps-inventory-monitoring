@@ -6,7 +6,8 @@
   })[c]);
   const statusNames = {pending:'待投递', retry:'待重试', sending:'投递中', failed:'失败', uncertain:'结果未知', cancelled:'已取消', sent:'已投递', expired:'已过期'};
   const kinds = {restock:'补货', price:'降价'};
-  const scopes = {member:'会员', guest:'游客', public:'站点'};
+  const scopes = {member:'个人订阅提醒（会员）', guest:'个人订阅提醒（游客）', public:'全站补货提醒'};
+  const destinations = {tg:'Chat ID', ft:'SendKey', email:'收件邮箱', bark:'设备 Key', pushplus:'Token'};
   const options = (map, current) => Object.entries(map).map(([k, v]) =>
     `<option value="${esc(k)}"${String(current) === k ? ' selected' : ''}>${esc(v)}</option>`).join('');
   const checked = v => v ? ' checked' : '';
@@ -34,30 +35,33 @@
   const label = (name, input) => `<label class="nc-field"><span>${esc(name)}</span>${input}</label>`;
   function card(c) {
     const name = esc(c.name), id = esc(c.code);
-    const missing = c.fields.filter(f=>f.required && !f.set).map(f=>f.label);
-    const reason = !c.configured && missing.length ? '缺少'+missing.join('、') : c.message;
+    const required = c.fields.filter(f=>f.required);
+    const missing = required.filter(f=>!f.set).map(f=>f.label);
+    const reason = !c.configured && missing.length ? '缺少：'+missing.join('、') : c.message;
+    const siteState = !c.site_enabled?'已关闭':!c.site_ready?'待配置':c.enabled?'已开启':'渠道已关闭';
     return `<article class="panel nc-card" data-channel="${id}">
       <div class="nc-row">${logo(c)}<h3>${name}</h3>
         <button type="button" class="nc-switch" role="switch" aria-checked="${!!c.enabled}" aria-label="启用${name}" data-act="toggle" title="${c.enabled?'关闭':'启用'}${name}"></button>
       </div>
-      <div class="nc-state"><span class="nc-tag ${c.configured?'good':'warn'}">${c.configured?'已配置':'待配置'}</span>
-        <span>${c.enabled?'已开启':'已关闭'}</span></div>
+      <div class="nc-state"><span class="nc-tag ${c.configured?'good':'warn'}">${!c.configured?'待配置':required.length?'已配置':'无必填项'}</span>
+        <span>渠道${c.enabled?'已开启':'已关闭'}</span></div>
       <p>${esc(reason)}</p>
-      ${personal(c)?`<small>本人${c.personal_ready?'已设置':'未就绪'} · 站点${!c.site_enabled?'未开启':c.site_ready?'已设置':'待配置'}</small>`:''}
+      ${personal(c)?`<small>我的收件信息：${!c.configured?'未检查':c.personal_ready?'格式正确':'待填写或检查'}</small>
+        <small>全站补货提醒：${siteState}</small>`:''}
       <div class="nc-actions"><button type="button" data-act="edit">${icon('settings')}配置</button>
-        <button type="button" data-act="try">${icon('preview')}预演</button></div>
+        <button type="button" data-act="try">${icon('preview')}预览</button></div>
     </article>`;
   }
   function channelField(f) {
     const name = esc(f.key), id = 'nc-f-'+name;
     const secret = f.secret || f.type === 'password';
-    const source = f.source === 'site' ? '站点设置' : f.source === 'env' ? '服务器配置' : '';
+    const source = f.source === 'site' ? '后台设置' : f.source === 'env' ? '服务器配置' : '';
     const ph = f.set ? '已设置，留空保留' : '请输入'+f.label;
     const input = f.type === 'select'
       ? `<select id="${id}" name="${name}">${options(Object.fromEntries((f.options||[]).map(o=>[o.value,o.label])), f.value)}</select>`
       : `<input id="${id}" name="${name}" type="${secret?'password':'text'}" autocomplete="${secret?'new-password':'off'}" spellcheck="false" placeholder="${esc(ph)}" value="${secret?'':esc(f.value)}">`;
     return `<div class="nc-field"><div class="nc-row">
-      <label for="${id}">${esc(f.label)}${f.required?'<em>启用必填</em>':''}</label>
+      <label for="${id}">${esc(f.label)}${f.required?'<em>启用渠道必填</em>':/^site_[a-z]+$/.test(f.key)?'<em>开启全站补货提醒时必填</em>':''}</label>
       <span class="nc-source">${source}</span>
       ${f.set && f.source==='site' ? `<label class="nc-check"><input type="checkbox" data-clear="${name}">清除</label>`:''}
       </div>${input}${f.hint?`<small>${esc(f.hint)}</small>`:''}</div>`;
@@ -65,15 +69,16 @@
   function previewForm(channels, fixed, expanded) {
     const channel = fixed || channels[0];
     return `<details class="nc-preview"${expanded?' open':''}><summary>消息预览</summary>
-      <small>检查配置并渲染消息，不保存、不入队、不向外发送。</small>
+      <small>只检查格式和预览文案，不保存、不入队、不发送。</small>
       <div class="nc-fields">
         ${fixed?'':label('通知渠道', `<select name="previewChannel">${options(Object.fromEntries(channels.map(c=>[c.code,c.name])),channel.code)}</select>`)}
-        ${label('接收范围',`<select name="previewScope">${options({personal:'个人订阅',site:'站点接收'},personal(channel)?'personal':'site')}</select>`)}
+        ${label('提醒范围',`<select name="previewScope">${options({personal:'个人订阅提醒',site:'全站补货提醒'},personal(channel)?'personal':'site')}</select>`)}
         ${label('事件',`<select name="previewKind">${options(kinds,'restock')}</select>`)}
         ${label('套餐 ID（选填）','<input inputmode="numeric" maxlength="16" placeholder="留空使用示例套餐" name="previewProduct">')}
-        ${label('临时接收信息（选填）','<input type="password" maxlength="254" autocomplete="new-password" placeholder="留空按本人设置检查" name="previewTarget">')}
+        ${label('临时收件信息（选填）','<input type="password" maxlength="254" autocomplete="new-password" placeholder="留空检查我的收件信息" name="previewTarget">')}
       </div>
-      <button class="button" type="button" data-act="preview">${icon('preview')}生成预演</button>
+      <small class="nc-tip" data-preview-hint></small>
+      <button class="button" type="button" data-act="preview">${icon('preview')}生成预览</button>
       <div class="nc-result" aria-live="polite"></div>
     </details>`;
   }
@@ -88,7 +93,7 @@
       </div>
       <div class="panel nc-pane"><h2>投递策略</h2>
         <div class="nc-checks">${Object.entries(kinds).map(([k,n])=>`<label class="nc-check"><input type="checkbox" name="${k}"${checked(p[k])}>${n}提醒</label>`).join('')}</div>
-        <small>站点接收仅支持补货；个人订阅还受订阅偏好限制。</small>
+        <small>关闭补货提醒会同时停用两种范围的补货通知。降价只用于个人订阅提醒，还需符合订阅者设置的条件。</small>
         ${label('全局免打扰时段',`<input name="quiet" maxlength="11" value="${esc(p.quiet)}" placeholder="例如 23:00-07:00，留空关闭">`)}
         <div class="nc-fields">
           ${label('有效期（分钟）',`<input type="number" min="5" max="30" required name="lifetime" value="${esc(p.lifetime)}">`)}
@@ -110,7 +115,7 @@
         ${filters.map(([k,name,map])=>`<select name="${k}" aria-label="${name}">${options({'':name,...map},q[k])}</select>`).join('')}
         <button type="submit" class="button primary">查询</button><button type="button" class="button" data-act="reset">重置</button>
       </form>
-      ${data.items.length ? `<div class="nc-log nc-column"><span>任务 / 套餐</span><span>渠道 / 接收范围</span><span>状态 / 原因</span><span>尝试次数 / 下次投递</span><span>更新于</span><span></span></div>`:'<div class="empty">暂无匹配的投递记录</div>'}
+      ${data.items.length ? `<div class="nc-log nc-column"><span>任务 / 套餐</span><span>渠道 / 提醒范围</span><span>状态 / 原因</span><span>尝试次数 / 下次投递</span><span>更新于</span><span></span></div>`:'<div class="empty">暂无匹配的投递记录</div>'}
       ${data.items.map((item,i)=>`<div class="nc-log">
         <div><b>${esc(item.product || '套餐 #'+item.product_id)}</b><small>#${esc(item.id)} · ${esc(kinds[item.kind]||item.kind)}</small></div>
         <div>${esc(names[item.channel]||item.channel)}<small>${esc(scopes[item.scope]||item.scope)}</small></div>
@@ -167,7 +172,7 @@
           }});
         } else if (form.dataset.form === 'channel') {
           const config = this.fields(form);
-          if (config.clear.length && !window.confirm('清除所选站点设置？清除后可能改用服务器上已有的配置。')) return;
+          if (config.clear.length && !window.confirm('清除所选后台设置？清除后可能改用服务器上已有的配置。')) return;
           this.post({action:'save',channel:this.current.code,...config,enabled:form.elements.enabled.checked});
         }
       });
@@ -258,7 +263,7 @@
         const result = await this.request(payload);
         if (this.life.signal.aborted) return;
         if (payload.action === 'preview') {
-          if (!result.simulation || typeof result.body !== 'string') throw Error('本次预演未生成消息，请检查配置。');
+          if (!result.simulation || typeof result.body !== 'string') throw Error('本次预览未生成消息，请检查配置。');
           const area = this.$('.nc-result');
           area.innerHTML = `<p class="nc-tag good">预览结果 · 未发送</p><h3>${esc(result.title)}</h3>
             <p class="nc-body">${esc(result.body)}</p>
@@ -292,7 +297,7 @@
       const tabs = {channels:'通知渠道',settings:'模板与策略',alerts:'队列与记录'};
       this.root.innerHTML = `<div class="panel nc-top">
           <div class="nc-tabs">${Object.entries(tabs).map(([key,title])=>`<button type="button" data-act="tab" data-tab="${key}" aria-pressed="${this.tab===key}">${title}</button>`).join('')}
-            <a href="/user#profile">${icon('user')}个人偏好</a>
+            <a href="/user#profile">${icon('user')}通知偏好</a>
           </div>
           <div class="nc-summary">
             <span class="nc-mode${data.preview?' sandbox':''}">${icon('lock')}${data.preview?'当前不发送通知':data.alerts_enabled?'全局投递已开启':'全局投递已关闭'}</span>
@@ -305,7 +310,8 @@
         <div class="nc-error" role="alert"></div>
         <div class="nc-toast" role="status"></div>
         ${this.tab==='alerts'?queuePanel(data,this.query):this.tab==='settings'?settingsForm(data):
-          group(true,'个人订阅','支持补货与降价，可另设站点接收')+group(false,'站点广播','仅推送补货提醒')}
+          group(true,'个人渠道','个人订阅提醒只发给订阅该套餐的用户，可提醒补货或降价。每个渠道还可单独开启全站补货提醒。')+
+          group(false,'公共渠道','只向指定频道、群聊或 Webhook 发送全站补货提醒，不发送个人订阅提醒。')}
       `;
       if (this.tab === 'settings') this.syncPreview(this.$('.nc-editor'));
     }
@@ -333,15 +339,24 @@
     }
     edit(c, preview) {
       this.current = c;
-      const isSite = f => /^(site_|pushplus_topic|bark_host)/.test(f.key);
-      const base = c.fields.filter(f=>!isSite(f)), site = c.fields.filter(isSite);
+      const isExtra = f => /^(pushplus_topic|bark_host)/.test(f.key);
+      const base = c.fields.filter(f=>!f.key.startsWith('site_') && !isExtra(f));
+      const site = [...c.fields.filter(f=>f.key.startsWith('site_')), ...c.fields.filter(isExtra)];
       const note = this.data.preview ? '当前不对外发送消息，请勿填写真实密钥。' : '密钥不回显，留空保留原值。';
+      const service = personal(c) ? ({
+        email: '<div class="nc-divider"><h3>SMTP 发件服务</h3><small>网站用这套设置发送邮件。使用服务器已有配置时，无需在后台填写发件信息；自行配置时请填全必填项。</small></div>',
+        tg: '<div class="nc-divider"><h3>Telegram 发送服务</h3></div>'
+      }[c.code] || '') : '<div class="nc-divider"><h3>全站补货提醒</h3><small>这是公共渠道。符合条件的公开套餐补货时，消息只发到下方指定的位置，不发给所有用户，也不发送降价提醒。</small></div>';
       const values = `<div class="nc-config">
         <div class="nc-row"><label class="nc-check"><input type="checkbox" name="enabled"${checked(c.enabled)}>启用此渠道</label>
           <span class="nc-tag ${c.configured?'good':'warn'}">${esc(c.message)}</span></div>
-        ${base.map(channelField).join('')}
-        ${personal(c)?'<p class="nc-tip">个人接收信息由订阅者在 <a class="text" href="/user#profile">个人偏好</a> 中维护。</p>':''}
-        ${site.length?`<div class="nc-divider"><h3>站点接收</h3><small>可选，仅接收站点补货提醒，不修改个人接收信息。</small></div>${site.map(channelField).join('')}`:''}
+        ${personal(c)?`<small>关闭此渠道后，两种提醒都不会通过它发送。</small>
+          <div class="nc-divider"><h3>个人订阅提醒</h3>
+            <small>只提醒用户订阅的套餐，按订阅条件发送补货或降价消息。用户在 <a class="text" href="/user#profile">通知偏好</a> 填写自己的${destinations[c.code]}。只发这类消息时，无需开启全站补货提醒。</small>
+          </div>`:''}
+        ${service}${base.map(channelField).join('')}
+        ${site.length?`<div class="nc-divider nc-extra">${site.map(channelField).join('')}
+          <small class="nc-tip">关闭全站补货提醒不影响个人订阅提醒。两处使用相同的收件信息时，同一次补货可能收到两条提醒。</small></div>`:''}
       </div>`;
       const sample = previewForm(null,c,preview);
       const dialog = this.openDialog(`${logo(c)}${esc(c.name)} · ${preview?'消息预览':'渠道配置'}`,
@@ -353,7 +368,7 @@
       this.item = item;
       const rows = {
         '套餐':(item.product||'—')+' · #'+item.product_id,'事件':(kinds[item.kind]||item.kind)+' · #'+item.event_id,
-        '通知渠道':this.channel(item.channel)?.name||item.channel,'接收范围':scopes[item.scope]||item.scope,
+        '通知渠道':this.channel(item.channel)?.name||item.channel,'提醒范围':scopes[item.scope]||item.scope,
         '任务状态':statusNames[item.status]||item.status,'原因':item.reason,'尝试次数':item.attempts,
         '下次投递':item.next_at,'创建时间':item.created_at,'更新时间':item.updated_at
       };
@@ -373,6 +388,9 @@
       f.previewKind.disabled = site;
       f.previewTarget.closest('label').hidden = site;
       f.previewTarget.value = '';
+      form.querySelector('[data-preview-hint]').textContent = site
+        ? '只预览公开套餐的补货消息，使用渠道中指定的收件设置，无需订阅。'
+        : `只提醒已订阅的套餐。可临时填写${destinations[c.code]}，留空时检查当前账号的收件信息。`;
     }
     fields(form) {
       const fields = {}, clear = Array.from(form.querySelectorAll('[data-clear]:checked'),el=>el.dataset.clear);

@@ -340,7 +340,7 @@ final class DeliveryTransport
         $site = isset($job->user_id) && (int) $job->user_id === 0 && !isset($job->subscription_id);
         if ($site && ($job->kind !== 'restock' || (isset(Delivery::PERSONAL[$job->channel])
             && (!self::siteEnabled($job->channel, $keys) || $target !== $keys['site_' . $job->channel])))) {
-            return ['cancelled', '站点接收条件已变化'];
+            return ['cancelled', '全站补货提醒的设置或发送条件已变化'];
         }
         return self::dispatch((int) $job->id, $job->channel, $target, $keys, $title, $body, $site);
     }

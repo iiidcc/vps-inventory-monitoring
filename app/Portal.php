@@ -139,6 +139,17 @@ final class Portal {
     public static function admin(Request $r,$u):bool{return $u->role==='admin'&&$r->query('mode')!=='user';}
     public function data(Request $r){
         $u=self::account($r);abort_unless($u,401);$admin=self::admin($r,$u);
+        if(!$admin&&$r->query('section')==='sessions'){
+            $current=(int)$r->session()->get('device_id');
+            $devices=DB::table('devices')->where(['user_id'=>$u->id,'revoked'=>0])
+                ->where('last_seen','>=',now()->subMinutes(120))->orderByDesc('last_seen')
+                ->get(['id','client','last_seen','created_at'])->map(function($device)use($current){
+                    $device->current=(int)$device->id===$current;
+                    return $device;
+                });
+            $logins=DB::table('logins')->where('user_id',$u->id)->orderByDesc('id')->limit(100)->get(['entry','created_at']);
+            return response()->json(compact('devices','logins'))->header('Cache-Control','private, no-store');
+        }
         $vendors=self::vendors($admin);$s=self::settings();$ps=self::products($admin,$vendors,$s);
         $mine=fn($k)=>DB::table($k)->where('user_id',$u->id)->pluck('product_id')->map(fn($n)=>(int)$n)->all();
         $profile=($u->profile?decrypt($u->profile):[])+['email'=>'','telegram'=>'','bark'=>'','serverchan'=>'','pushplus'=>'','quiet'=>'','notices'=>0];
@@ -157,7 +168,15 @@ final class Portal {
         $users=[];
         if($admin&&Accounts::allows($u,'users'))$users=DB::table('users')->select('id','name','enabled','role')->selectSub(DB::table('subscriptions')->selectRaw('COUNT(*)')->whereColumn('user_id','users.id'),'sub_count')->get();
         if($admin)Batches::protectUsers($users,$u);
-        $ids=$admin?array_column($ps,'id'):array_intersect(array_column($ps,'id'),$mine('subscriptions'));
+        $subscriptions=$mine('subscriptions');
+        $ids=$admin?array_column($ps,'id'):array_intersect(array_column($ps,'id'),$subscriptions);
+        $preferences=null;
+        if(!$admin){
+            $rules=DB::table('subscription_rules')->where('user_id',$u->id)->whereIn('product_id',$ids)
+                ->get(['product_id','restock','price_drop','period','threshold','channels'])->keyBy('product_id');
+            $preferences=['rules'=>(object)$rules->all(),'periods'=>PriceWatch::PERIODS,'channels'=>Delivery::PERSONAL,
+                'enabled'=>array_values(array_intersect(array_keys(Delivery::PERSONAL),array_map('trim',explode(',',(string)$s['channels']))))];
+        }
         $trend=DB::table('events')->whereIn('product_id',$ids)->where('created_at','>=',now()->startOfDay()->subDays(89))
            ->selectRaw('DATE(created_at) AS day, product_id, CAST(SUM(stock=1) AS UNSIGNED) AS restocks, CAST(SUM(stock=0) AS UNSIGNED) AS soldouts')
            ->groupByRaw('DATE(created_at),product_id')->orderBy('day')->get();
@@ -168,7 +187,7 @@ final class Portal {
           'owner'=>$owner,'caps'=>!$admin?[]:($owner?array_keys(Accounts::CAPS):(json_decode(Accounts::group($u)->capabilities,true)?:[])),
           'discovery'=>$admin&&Accounts::allows($u,'monitor')?DiscoverySchedule::all():[],'history'=>['days'=>$trend,'today'=>date('Y-m-d')],'role'=>$admin?'admin':'user','name'=>$u->name,'products'=>$ps,'vendors'=>array_values($vendors),
           'settings'=>$admin?$s:Arr::only($s,['allow_sub','allow_submit','monitor_enabled']),'checks'=>$list('checks',300),
-          'events'=>$list('events',300),'prices'=>$list('price_history'),'alerts'=>$owner?$list('delivery_jobs'):[],'subscriptions'=>$mine('subscriptions'),
+          'events'=>$list('events',300),'prices'=>$list('price_history'),'alerts'=>$owner?$list('delivery_jobs'):[],'subscriptions'=>$subscriptions,'preferences'=>$preferences,
           'favorites'=>$mine('favorites'),'profile'=>$profile,'messages'=>$admin?[]:Inbox::items($u->id,$ps),'health'=>$health,'users'=>$users,'audit'=>$admin&&Accounts::allows($u,'reports')?$list('audit'):[],'submissions'=>(!$admin||Accounts::allows($u,'reviews'))?$list('submissions',5000):[]
         ]);
     }
