@@ -39,10 +39,9 @@ final class RunBacklog
             ($b['overdue_sec'] <=> $a['overdue_sec']) ?: ($a['id'] <=> $b['id']);
         foreach ($query->cursor() as $p) {
             ++$out['enabled'];
-            // Wake the feed check even with no due carts. Keep the cheap queue
-            // projection: the planner validates the actual product URL and rules.
-            if(!empty($cfg['tier_enabled']) && ($p->adapter??'')==='bwh'
-                && isset($p->stock) && (int)$p->stock===0) $out['patrol']=true;
+            // Patrol is independent of the normal interval and vendor adapter.
+            if(!empty($cfg['tier_enabled']) && isset($p->stock) && (int)$p->stock===0)
+                $out['patrol']=true;
             [$tier, , $due] = TierPolicy::timing($p, $cfg, (int)$p->interval_sec, isset($subscribed[$p->id]));
             if ($due > $now) {
                 continue;

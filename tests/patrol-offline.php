@@ -65,7 +65,9 @@ function batch(bool $all=false,bool $baseline=false,bool $manual=false):array{
     Monitor::$calls=PlanDB::$queried=[];
     $stats=[];
     $meter=$manual?null:new RunMeter();
-    [$same,$cart]=InventoryPlan::prepare(TierPolicy::DEFAULTS,$all,$baseline,$stats,$meter);
+    [$patrol,$jobs,$screen]=InventoryPlan::prepare(TierPolicy::DEFAULTS,$all,$baseline,$stats,$meter);
+    [$same,$cart]=InventoryPlan::screen($jobs,$screen,$stats,$meter,$manual||$baseline?null:static fn()=>true);
+    $cart=array_merge($patrol,$cart);
     $ids=array_column(array_merge($same,$cart),'id');
     $metrics=$meter?->snapshot();
     if($meter)check($metrics['expected']===count($ids),'patrol and product checks have separate counts');

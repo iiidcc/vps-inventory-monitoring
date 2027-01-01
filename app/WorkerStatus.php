@@ -49,32 +49,37 @@ final class WorkerStatus
         $state = $m[2];
         $stamp = ['recorded_at'=>date('Y-m-d H:i:s', $at)];
         $resources = ['memory', 'load', 'pressure-memory', 'pressure-io'];
+        $retry = (intdiv($at, 60) + 1) * 60;
         if (isset($m[3])) {
             $reason = substr($state, 9);
             $strikes = (int)$m[3];
-            $minutes = [1=>5, 2=>10, 3=>20, 4=>30][$strikes];
-            $retry = (int)$m[4];
+            // Only a valid previous-version deadline can be shortened.
+            $legacyRetry = $at + [1=>300, 2=>600, 3=>1200, 4=>1800][$strikes];
             if (!str_starts_with($state, 'cooldown-') || !in_array($reason, $resources, true)
-                || $retry !== $at + $minutes * 60) return $unknown;
-            return $stamp + [
-                'status'=>$now < $retry ? 'cooldown' : 'due', 'reason'=>$reason,
-                'strikes'=>$strikes, 'minutes'=>$minutes, 'retry_at'=>date('Y-m-d H:i:s', $retry),
-            ];
-        }
-        if ($state === 'ok') return $stamp + ['status'=>'ok'];
-        if ($state === 'running') {
+                || !in_array((int)$m[4], [$retry, $legacyRetry], true)) return $unknown;
+        } elseif ($state === 'ok' || $state === 'eco') {
+            return $stamp + ['status'=>$state];
+        } elseif ($state === 'running') {
             // Ordinary jobs need not finish within the limited-mode timeout.
             return $stamp + ['status'=>$now - $at > 120 ? 'unconfirmed' : 'running'];
+        } elseif (str_starts_with($state, 'blocked-')) {
+            $reason = substr($state, 8);
+            if ($reason === 'io') $reason = 'pressure-io';
+            $blocked = $stamp + ['status'=>'blocked'];
+            if (preg_match('/^exit-([1-9][0-9]{0,2})$/D', $reason, $exit) && (int)$exit[1] <= 255) {
+                return $blocked + ['reason'=>'exit', 'exit_code'=>(int)$exit[1]];
+            }
+            if (!in_array($reason, $resources, true)) {
+                return $blocked + ['reason'=>in_array($reason, ['metrics','pressure'], true) ? 'metrics' : 'other'];
+            }
+            $strikes = 1;
+        } else {
+            return $unknown;
         }
-        if (!str_starts_with($state, 'blocked-')) return $unknown;
-        $reason = substr($state, 8);
-        if ($reason === 'io') $reason = 'pressure-io';
-        $blocked = $stamp + ['status'=>'blocked'];
-        if (preg_match('/^exit-([1-9][0-9]{0,2})$/D', $reason, $exit) && (int)$exit[1] <= 255) {
-            return $blocked + ['reason'=>'exit', 'exit_code'=>(int)$exit[1]];
-        }
-        if (in_array($reason, $resources, true)) return $stamp + ['status'=>'legacy', 'reason'=>$reason];
-        return $blocked + ['reason'=>in_array($reason, ['metrics','pressure'], true) ? 'metrics' : 'other'];
+        return $stamp + [
+            'status'=>$now < $retry ? 'cooldown' : 'due', 'reason'=>$reason,
+            'strikes'=>$strikes, 'minutes'=>1, 'retry_at'=>date('Y-m-d H:i:s', $retry),
+        ];
     }
 
     // Dates are stored in the app timezone. A recent inventory run does not prove a

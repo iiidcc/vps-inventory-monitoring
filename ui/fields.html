@@ -26,7 +26,7 @@
         </div>
       </div>
       <div v-if="!editing.monitor_enabled" class="tierPaused" role="status">监控总开关已关闭。打开上方开关并保存后，才会检查到期套餐。</div>
-      <p v-if="editing.tier_enabled">优先查看商家目录。库存变化、信息不全或距离上次复核满 24 小时时，再到购买页确认。</p>
+      <p v-if="editing.tier_enabled">已知缺货套餐优先查原购买页。其他套餐可先查商家目录，库存变化、信息不全或距上次复核满 24 小时，再到购买页确认。</p>
       <p v-else>已切换为商家设置的固定间隔。下方四个库存间隔仍可编辑，切回「按级别」后生效。</p>
       <div v-for="g in tierGroups" :key="g.title" class="tierBlock">
         <div class="tierHeading"><b>{{g.title}}</b><small>间隔 {{g.min}}–{{g.max}} 分钟</small></div>

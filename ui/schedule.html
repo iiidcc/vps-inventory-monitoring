@@ -19,7 +19,7 @@
       <div><dt>上次到期套餐</dt><dd>{{clock.due==null?'—':clock.due+' 个套餐'}}</dd></div>
       <div><dt>最近一轮自动检测</dt><dd>{{clock.last||'暂无'}}</dd></div>
     </dl>
-    <p>按级别监控时，每分钟优先巡检搬瓦工缺货套餐，直接查原编号的购买页。上轮没查完的优先。
+    <p>按级别监控时，每分钟优先巡检所有商家的已知缺货套餐，直接查原购买页。检测异常时延后重试。普通套餐按逾期先后分批补查。
       <button type="button" class="text" @click="go('runs')">查看运行看板 →</button>
     </p>
     <details class="clockSetup" :open="clockFirst">
@@ -50,11 +50,11 @@
         </template>
         <template v-if="clockMode==='once'">
           <label class="clockLimited"><input type="checkbox" v-model="clockLimited" aria-describedby="clock-limited-note">启用资源保护（可选）</label>
-          <p id="clock-limited-note">建议首次全量校准完成后再勾选。资源紧张时会暂缓执行，稍后自动复查。勾选只改变下方脚本，复制到宝塔并保存后才生效。</p>
+          <p id="clock-limited-note">建议首次全量校准后再勾选。资源偏紧时轻量运行，一次只查一个套餐；压力过大时暂缓执行，下一整分钟复查资源。勾选只改变下方脚本，复制到宝塔并保存后才生效。</p>
         </template>
         <label for="clock-command">{{clockMode==='once'?'脚本内容':'启动命令'}}</label>
         <div class="clockCopy"><input id="clock-command" readonly :value="clockBoot" @focus="$event.target.select()"><button type="button" class="button primary" @click="copyClock('clock-command')">复制{{clockMode==='once'?'脚本':'命令'}}</button></div>
-        <p>按网站 PHP 版本和项目路径生成，请核对宝塔中的 PHP 路径。两种方式选一种即可。此脚本只查库存，不执行通知投递、目录发现或清理。</p>
+        <p>按网站 PHP 版本和项目路径生成，请核对宝塔中的 PHP 路径。两种方式选一种即可。此脚本检测库存，有余力时按设置清理旧记录，不投递通知或发现新套餐。</p>
       </template>
     </details>
     <details class="clockSetup" v-if="clock.discover">

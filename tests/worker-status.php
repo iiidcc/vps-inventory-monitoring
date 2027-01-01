@@ -52,21 +52,28 @@ foreach (["/bad\n",'/aaa;foo',"/srv/'",'relative','/srv/$(x)'] as $bad) {
 }
 check(WorkerStatus::setup('/srv/site','86; echo',true,true)['once']===null);
 
-// Match inventory-cron.sh: only an exact, bounded resource cooldown is retryable.
+// Current and legacy records share a single next-minute deadline, even if
+// pressure was detected one second before the next scheduled tick.
+$retry=(intdiv($now,60)+1)*60;
 foreach (['memory','load','pressure-memory','pressure-io'] as $reason) {
-    foreach ([1=>5,2=>10,3=>20,4=>30] as $strike=>$minutes) {
-        $retry=$now+$minutes*60;
-        $line="$now cooldown-$reason $strike $retry\n";
-        $guard=WorkerStatus::parseGuard($line,$retry-1);
-        check($guard===['recorded_at'=>date('Y-m-d H:i:s',$now),'status'=>'cooldown',
-            'reason'=>$reason,'strikes'=>$strike,'minutes'=>$minutes,'retry_at'=>date('Y-m-d H:i:s',$retry)]);
-        check(WorkerStatus::parseGuard($line,$retry)['status']==='due');
+    foreach ([$retry-60,$retry-17,$retry-1] as $at) {
+        foreach ([1=>300,2=>600,3=>1200,4=>1800] as $strike=>$delay) {
+            foreach ([$retry,$at+$delay] as $recorded) {
+                $line="$at cooldown-$reason $strike $recorded\n";
+                $guard=WorkerStatus::parseGuard($line,$retry-1);
+                check($guard===['recorded_at'=>date('Y-m-d H:i:s',$at),'status'=>'cooldown',
+                    'reason'=>$reason,'strikes'=>$strike,'minutes'=>1,'retry_at'=>date('Y-m-d H:i:s',$retry)]);
+                check(WorkerStatus::parseGuard($line,$retry)['status']==='due');
+            }
+        }
     }
     $guard=WorkerStatus::parseGuard("$now blocked-$reason\n",$now);
-    check($guard['status']==='legacy' && $guard['reason']===$reason && !isset($guard['retry_at']));
+    check($guard===WorkerStatus::parseGuard("$now cooldown-$reason 1 $retry",$now));
+    check(WorkerStatus::parseGuard("$now blocked-$reason\n",$retry)['status']==='due');
 }
 check(WorkerStatus::parseGuard("$now blocked-io",$now)['reason']==='pressure-io');
 check(WorkerStatus::parseGuard("$now ok\n",$now)['status']==='ok');
+check(WorkerStatus::parseGuard("$now eco\n",$now)===['recorded_at'=>date('Y-m-d H:i:s',$now),'status'=>'eco']);
 check(WorkerStatus::parseGuard("$now running\n",$now+120)['status']==='running');
 check(WorkerStatus::parseGuard("$now running\n",$now+121)['status']==='unconfirmed');
 check(WorkerStatus::parseGuard("$now blocked-exit-124\n",$now)['exit_code']===124);
@@ -77,6 +84,9 @@ foreach (['exit-137','exit-999','metrics','private-diagnostic'] as $why) {
 }
 foreach (['',"$now ok\n$now running\n","$now ok 1 ".($now+300),($now+1).' ok',
     "$now cooldown-memory 1 ".($now+301),"$now cooldown-load 5 ".($now+1800),
+    "$now cooldown-memory 1 ".($retry+1),"$now cooldown-pressure-io 1 ".($retry-1),
+    "$now cooldown-memory 2 ".($now+300),"$now cooldown-io 1 $retry","$now eco 1 $retry",
+    "$now blocked-exit-124 1 $retry","$now cooldown-pressure 1 $retry","$now eco extra",
     "$now cooldown-memory","$now cooldown-exit-1 1 ".($now+300),"$now /private/path"] as $bad) {
     check(WorkerStatus::parseGuard($bad,$now)===['status'=>'unknown']);
 }

@@ -250,6 +250,7 @@ final class Monitor
             $code=0;
             $started=hrtime(true);
             try {
+                $meter?->starting($vendorId);
                 $error=self::transfer($ch);
                 if($error===0)$code=(int)curl_getinfo($ch,CURLINFO_HTTP_CODE);
             } finally {
@@ -316,15 +317,17 @@ final class Monitor
         }
         $rule['_currency'] = (string) ($product->currency ?? 'USD');
         $retries = max(0, min(2, (int) $vendor->retries));
-        if($adapter==='bwh' && !$confirm && $retries>0 && $meter?->prefer81((int)$vendor->id)
-            && in_array('bwh81.net',$hosts,true) && in_array('bwh88.net',$hosts,true)
-            && preg_match('~^[1-9]\d*+$~D',$pid) && $url==='https://bwh88.net/cart.php?a=add&pid='.$pid){
+        $dual=!$confirm && $retries>0 && $meter?->dualCart($vendor,$product);
+        if($dual && $meter->prefer81((int)$vendor->id)){
             // Same two sanctioned endpoints, reversed order. No mutation of product or affiliate URL.
             $url='https://bwh81.net/cart.php?a=add&pid='.$pid;
             $meter->switch81((int)$vendor->id);
         }
         for ($n = 0; ; $n++) {
             $deadline = min($until, microtime(true) + min(20, max(2, (int) $vendor->timeout_sec)));
+            // Bound only the first dual-route attempt. Reserve the existing
+            // retry for a transport error, not for an ambiguous HTTP result.
+            if($dual && $n===0)$deadline=min($deadline,microtime(true)+5);
             $result = self::fetch($url, $hosts, $adapter, $pid, $rule, $deadline, false, $meter, (int)$vendor->id, $n, $confirm);
             if ($n >= $retries || microtime(true) + 1 >= $until || !in_array($result['reason'], [
                 'DNS 解析失败', '网络错误 6', '网络错误 7', '网络错误 28', '请求超时',
@@ -588,18 +591,111 @@ final class Monitor
         },$stats+['busy'=>true]);
     }
 
+    // The shell checks before and after PHP. While PHP is resident reserve
+    // another 224 MiB for the host (the normal start floor minus ~64 MiB RSS).
+    // Never wait for recovery inside the worker or while holding its lock.
+    private static function pressure():bool
+    {
+        $mem=@file_get_contents('/proc/meminfo');
+        $load=@file_get_contents('/proc/loadavg');
+        if(!preg_match('/^MemAvailable:\s+(\d+)\s+kB/m',(string)$mem,$m)
+            || (int)$m[1]<224*1024 || !preg_match('/^(\d+\.\d+)\s/',(string)$load,$l)
+            || (float)$l[1]>=3)return true;
+        foreach(['memory'=>10,'io'=>25] as $kind=>$limit){
+            $path='/proc/pressure/'.$kind;
+            if(!file_exists($path))continue;
+            if(!preg_match('/^some avg10=(\d+\.\d+)\s/',(string)@file_get_contents($path),$p)
+                || (float)$p[1]>=$limit)return true;
+        }
+        return false;
+    }
+
+    private static function runCarts(array $jobs,int $width,?Alerts $batch,array &$stats,
+        ?callable $admit,array $last=[]):void
+    {
+        $draining=false;
+        foreach(self::waves($jobs,$width) as $wave){
+            if($admit){
+                if($draining || !$admit($wave,true)){
+                    $draining=true;
+                    foreach($wave as $row){
+                        $row->meter->defer((int)$row->vendor_id);
+                        ++$stats['deferred'];
+                    }
+                    continue;
+                }
+                // Leave time to persist results before the next minute.
+                $end=microtime(true)+max(0,56-$wave[0]->meter->elapsed()/1000);
+                foreach($wave as $row)$row->roundEnd=$end;
+            }else{
+                // Manual checks and initial calibration retain the old pacing.
+                $notBefore=0;
+                foreach($wave as $row)$notBefore=max($notBefore,($last[$row->vendor_id]??0)+2);
+                $delay=$notBefore-microtime(true);
+                if($delay>0)usleep((int)($delay*1_000_000));
+            }
+            foreach(self::wave($wave,$batch) as $result){
+                if(!empty($result['skipped'])){
+                    ++$stats['skipped'];
+                    continue;
+                }
+                ++$stats['cart_products'];
+                ++$stats['checked'];
+                ++$stats[match($result['stock']){1=>'available',0=>'sold',default=>'unknown'}];
+            }
+            if(!$admit)foreach($wave as $row)$last[$row->vendor_id]=microtime(true);
+        }
+    }
+
     private static function sweepLocked(bool $force,array $stats,?RunMeter $meter):array
     {
-        $batch = $force ? null : Alerts::begin();
+        $batch=$force?null:Alerts::begin();
         $baseline=$force || (bool)$batch?->calibrating();
         $scheduled=PHP_SAPI==='cli' && !$baseline && $meter!==null;
+        $budget=$scheduled?getenv('INVENTORY_BUDGET'):false;
+        $limited=in_array($budget,['eco','normal'],true);
+        $width=$budget!=='eco' && PHP_SAPI==='cli' && function_exists('curl_multi_init') && function_exists('curl_multi_exec')
+            ? min(4,max(1,(int)config('app.vendor_parallelism',1))) : 1;
         $stats['deferred']=0;
-        [$same,$due,$last]=InventoryPlan::prepare(Portal::settings(),$baseline,$baseline,$stats,$meter);
-        $width = PHP_SAPI === 'cli' && function_exists('curl_multi_init') && function_exists('curl_multi_exec')
-            ? min(4, max(1, (int) config('app.vendor_parallelism', 1))) : 1;
-        foreach ($same as $job) {
+        [$patrol,$jobs,$screen]=InventoryPlan::prepare(Portal::settings(),$baseline,$baseline,$stats,$meter);
+
+        // One clock, one vendor pacing history, and one pressure latch cover
+        // both patrol and ordinary work. A deferred item gets no synthetic check.
+        $stressed=false;
+        $catchUp=true;
+        $admit=$scheduled?static function(array $wave,bool $cart=false)
+            use($meter,$budget,$limited,&$stressed,&$catchUp):bool{
+            if($stressed)return false;
+            $watch=$wave[0]->watch;
+            $limit=($watch || $budget!=='eco')?45000:42000;
+            $gap=0;
+            foreach($wave as $row)$gap=max($gap,$meter->gapMicros((int)$row->vendor_id));
+            $start=$meter->elapsed()+$gap/1000;
+            if($start>=$limit){
+                // With a permanently full patrol, an overdue ordinary wave
+                // may use the tail, never displacing a patrol or bypassing PSI.
+                if(!$cart || $watch || !$catchUp || $wave[0]->at>time()-300 || $start>=49000)return false;
+                $catchUp=false;
+                $limit=49000;
+            }
+            if($gap>0)usleep($gap);
+            if($limited && self::pressure()){
+                $stressed=true;
+                return false;
+            }
+            return $meter->elapsed()<$limit;
+        }:null;
+        self::runCarts($patrol,$width,$batch,$stats,$admit);
+        [$same,$due,$last]=InventoryPlan::screen($jobs,$screen,$stats,$meter,$admit);
+        foreach($same as $i=>$job){
+            if($scheduled && ($stressed || $meter->elapsed()>=50000
+                || ($limited && $i%8===0 && ($stressed=self::pressure())))){
+                $meter->defer((int)$job->vendor_id);
+                ++$stats['deferred'];
+                continue;
+            }
             $result=self::measureJob($job,null);
-            if (!empty($result['skipped'])) {
+            if(!empty($result['skipped'])){
                 ++$stats['skipped'];
                 continue;
             }
@@ -608,46 +704,8 @@ final class Monitor
             ++$stats[$result['stock']===1?'available':'sold'];
         }
         $meter?->pulse(true);
-        $draining=false;
-        foreach (self::waves($due, $width) as $wave) {
-            $notBefore = 0;
-            foreach ($wave as $row) {
-                $notBefore = max($notBefore, ($last[$row->vendor_id] ?? 0) + 2);
-            }
-            $delay = $notBefore - microtime(true);
-            // Limit time, not the number of products. Allow in-flight checks
-            // and restock confirmation to finish before the outer watchdog.
-            if($scheduled && $meter->elapsed()+max(0,$delay)*1000>=45000)$draining=true;
-            if (!$draining && $delay > 0) {
-                usleep((int) ($delay * 1_000_000));
-            }
-            if($scheduled){
-                $elapsed=$meter->elapsed();
-                if($draining || $elapsed>=45000){
-                    $draining=true;
-                    foreach($wave as $row){
-                        $meter->defer((int)$row->vendor_id);
-                        ++$stats['deferred'];
-                    }
-                    continue;
-                }
-                $end=microtime(true)+max(0,80-$elapsed/1000);
-                foreach($wave as $row)$row->roundEnd=$end;
-            }
-            foreach (self::wave($wave, $batch) as $result) {
-                if (!empty($result['skipped'])) {
-                    $stats['skipped']++;
-                    continue;
-                }
-                $stats['cart_products']++;
-                $stats['checked']++;
-                $stats[match ($result['stock']) { 1 => 'available', 0 => 'sold', default => 'unknown' }]++;
-            }
-            foreach ($wave as $row) {
-                $last[$row->vendor_id] = microtime(true);
-            }
-        }
+        self::runCarts($due,$width,$batch,$stats,$admit,$last);
         $batch?->complete();
-        return $stats + ['busy' => false];
+        return $stats+['busy'=>false];
     }
 }

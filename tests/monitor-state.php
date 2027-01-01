@@ -20,7 +20,8 @@ final class Fixtures
     public static int $parallelism = 1, $peak = 0, $pacing = 0;
     public static bool $abortWave = false, $tiers=false;
     public static array $proof=[];
-    public static int $clockOffsetNs = 0;
+    public static int $clockOffsetNs = 0, $avail=330000;
+    public static string|false $budget=false;
 
     public static function assert(bool $ok, string $detail): void
     {
@@ -31,6 +32,23 @@ final class Fixtures
     }
 }
 
+function getenv(string $name):string|false
+{
+    return $name==='INVENTORY_BUDGET'?Fixtures::$budget:\getenv($name);
+}
+function file_exists(string $path):bool
+{
+    return str_starts_with($path,'/proc/pressure/') || \file_exists($path);
+}
+function file_get_contents(string $path):string|false
+{
+    return match($path){
+        '/proc/meminfo'=>"MemAvailable: ".Fixtures::$avail." kB\n",
+        '/proc/loadavg'=>'0.30 0.20 0.10',
+        '/proc/pressure/io','/proc/pressure/memory'=>'some avg10=0.01 avg60=0.00',
+        default=>\file_get_contents($path),
+    };
+}
 function hrtime(bool $as_number = false): int|array
 {
     $ns = \hrtime(true) + Fixtures::$clockOffsetNs;
@@ -45,6 +63,7 @@ function config(string $key, mixed $default = null): mixed
 function usleep(int $delay): void
 {
     Fixtures::assert($delay >= 0, 'backoff');
+    if(Fixtures::$budget)Fixtures::$clockOffsetNs+=$delay*1000;
     if ($delay > 1_000_000) {
         Fixtures::$pacing++;
     }
@@ -415,10 +434,13 @@ $prior=count(Fixtures::$requests);
 $remaining=static function()use($yes,$no){
     return str_ends_with(end(Fixtures::$requests),'pid=105')?$yes[1]:$no[1];
 };
-Fixtures::$responses=[$feed,$yes,$no,[200,$remaining],[200,$remaining],[200,$remaining]];
+Fixtures::$responses=[$yes,$no,[200,$remaining],$feed,[200,$remaining],[200,$remaining]];
 $meter=new RunMeter();
 $out=Monitor::sweep(false,$meter);
 $s=$meter->snapshot();
+Fixtures::assert(array_slice(Fixtures::$requests,$prior,3)===[$tables['products'][102]['vurl'],
+    $tables['products'][102]['vurl'],$tables['products'][104]['vurl']]
+    && str_ends_with(Fixtures::$requests[$prior+3],'/order/catalog.json'),'patrol and confirmation precede any directory');
 Fixtures::assert($s['requests']===6 && $s['catalog_requests']===1 && $s['cart_requests']===5,'catalog and cart actual attempts');
 Fixtures::assert($s['saved']===0 && $s['screened']===1 && $s['cart_products']===4 && $s['confirmations']===1,'conservative estimate and second check');
 Fixtures::assert($s['watch_total']===2 && $s['watch_done']===1,'failed confirmation is not a completed patrol');
@@ -566,4 +588,86 @@ Monitor::sweep(false,$meter);
 $m=$meter->snapshot();
 Fixtures::assert(count(Fixtures::$requests)===$prior && $tables===$before && !$m['expected']
     && !$m['deferred'] && !$m['watch_done'],'scheduled patrol honors error backoff');
+
+// Simulate successive one-minute launches: the first 11 requests must be
+// current sold-out products, even if a slow directory offers no evidence.
+Fixtures::$budget='eco';
+$tables['products']=$tables['checks']=$tables['events']=[];
+foreach(range(1,62) as $id){
+    $tables['products'][$id]=['stock'=>(int)($id>11)]+$watchItem($id,$id>11?3600+$id:5);
+}
+$slow=static fn(array $r,int $ms)=>[$r[0],static function()use($r,$ms){
+    Fixtures::$clockOffsetNs+=$ms*1_000_000;
+    return $r[1];
+}];
+$waiting=range(62,12);
+for($round=0;$round<10 && $waiting;$round++){
+    $prior=count(Fixtures::$requests);
+    Fixtures::$responses=[...array_fill(0,11,$slow($no,2000)),$slow([200,'{}'],4800),
+        ...array_fill(0,count($waiting),$slow($yes,600))];
+    $meter=new RunMeter();
+    Monitor::sweep(false,$meter);
+    $m=$meter->snapshot();
+    $sent=array_slice(Fixtures::$requests,$prior);
+    Fixtures::assert($m['watch_done']===11 && $m['watch_total']===11 && !$m['unknown']
+        && str_ends_with($sent[11],'/order/catalog.json'),'all patrols before slow feed');
+    $done=$m['checked']-11;
+    Fixtures::assert($done>0 && $m['deferred']===count($waiting)-$done && $meter->elapsed()<50000,
+        'bounded catch-up and honest deferral');
+    $ids=array_splice($waiting,0,$done);
+    Fixtures::assert(array_slice($sent,12)===array_map(static fn($id)=>$tables['products'][$id]['vurl'],$ids),
+        'oldest overdue ordinary plans first across minutes');
+    Fixtures::$clockOffsetNs+=(60000-$meter->elapsed())*1_000_000;
+}
+Fixtures::assert(!$waiting && !$tables['events'] && !MockLock::$held,'mixed 62-plan backlog drained without stock flips');
+
+// A pressure spike after one result cannot turn unstarted work into a
+// negative check, not even a directory lookup or reserved catch-up slot.
+$tables['products']=[1=>$watchItem(1,200),2=>$watchItem(2),3=>['stock'=>1]+$watchItem(3,4000)];
+$before=$tables['products'];
+$prior=count(Fixtures::$requests);
+Fixtures::$responses=[[200,static function()use($no){Fixtures::$avail=210000;return $no[1];}]];
+$meter=new RunMeter();
+Monitor::sweep(false,$meter);
+$m=$meter->snapshot();
+Fixtures::assert($m['watch_done']===1 && $m['deferred']===2 && $m['requests']===1
+    && $before[2]===$tables['products'][2] && $before[3]===$tables['products'][3],
+    'pressure cuts new work only; old timestamps intact');
+Fixtures::$avail=330000;
+Fixtures::$budget=false;
+// A partial round with proven recoveries can guide a single early retry
+// of a timed-out cart. Never short-circuit HTTP or repeated error backoff.
+$routes=['bwh88.net main E28:tls'=>['n'=>6],'bwh88.net main E28:body'=>['n'=>1],
+    'bwh88.net main HTTP200'=>['n'=>3],'bwh81.net retry HTTP200'=>['n'=>6]];
+$learn=static function(array $trace):RunMeter{
+    $meter=new RunMeter();
+    $meter->learn([(object)['status'=>'partial','finished_at'=>date('Y-m-d H:i:s'),
+        'metrics'=>json_encode(['vendors'=>[['id'=>5,'transport'=>$trace,'unknown'=>1,'checked'=>10]]])]],time());
+    return $meter;
+};
+Fixtures::assert(!$learn($routes+['bwh88.net main HTTP429'=>['n'=>1]])->prefer81(5)
+    && !$learn($routes+['bwh81.net retry E28:tls'=>['n'=>1]])->prefer81(5),'never learn around throttling or broken alternate');
+$tables['vendors'][5]['retries']=1;
+$tables['products']=[
+    1=>['failures'=>1,'reason'=>'网络错误 28']+$watchItem(1),
+    2=>['failures'=>1,'reason'=>'HTTP 429']+$watchItem(2),
+    3=>['failures'=>2,'reason'=>'网络错误 28']+$watchItem(3),
+    4=>['failures'=>1,'reason'=>'网络错误 28']+$watchItem(4,12),
+    5=>['failures'=>1,'reason'=>'网络错误 28','vurl'=>'https://bwh88.net/cart.php?a=add&pid=5&foo=1']+$watchItem(5)
+];
+$prior=count(Fixtures::$requests);
+$meter=$learn($routes);
+Fixtures::$responses=[$no];
+Monitor::sweep(false,$meter);
+Fixtures::assert(array_slice(Fixtures::$requests,$prior)===['https://bwh81.net/cart.php?a=add&pid=1']
+    && $tables['products'][1]['failures']===0,'only the first eligible timeout gets a new route');
+$tables['products']=[1=>$watchItem(1),2=>$watchItem(2),3=>$watchItem(3)];
+$meter=new RunMeter();
+$meter->learn([],time());
+$prior=count(Fixtures::$requests);
+Fixtures::$responses=[[0,''],$no,[0,''],$no,$no];
+Monitor::sweep(false,$meter);
+Fixtures::assert(count(Fixtures::$requests)===$prior+5
+    && end(Fixtures::$requests)==='https://bwh81.net/cart.php?a=add&pid=3'
+    && $meter->snapshot()['watch_done']===3,'two recovered transport failures switch remaining carts within a round');
 echo 'monitor-state OK / ' . Fixtures::$count . " assertions / network=0 / writes=in-memory / notifications=0\n";

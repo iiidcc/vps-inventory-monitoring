@@ -31,6 +31,21 @@ final class RunMeter
         return (int)round((hrtime(true)-$this->start)/1e6);
     }
 
+    // Pace scheduled work by actual request starts, including retries and
+    // redirects. A slow response already consumes part of the vendor gap.
+    private array $lastRequest=[];
+    public function starting(int $vendor):void
+    {
+        $this->lastRequest[$vendor]=hrtime(true);
+    }
+
+    public function gapMicros(int $vendor):int
+    {
+        if(!isset($this->lastRequest[$vendor]))return 0;
+        $ns=2_000_000_000-(hrtime(true)-$this->lastRequest[$vendor]);
+        return $ns>0?intdiv($ns+999,1000):0;
+    }
+
     private function register(object $vendor):void
     {
         $id=(int)$vendor->id;
@@ -67,8 +82,29 @@ final class RunMeter
     // Only scheduled runs may learn host preference. No inherited inventory or URLs.
     private array $prefer81=[];
     private array $switched=[];
+    private bool $scheduled=false;
+
+    // A slow primary can exhaust the very last cart's deadline, resulting in a
+    // partial round. This must not discard evidence from successful failovers.
+    // Do not learn from a blocked endpoint, a failed run or the public feed.
+    private static function route(array $trace):?bool
+    {
+        $failed=$tries=0;
+        foreach($trace as $key=>$stat){
+            if(preg_match('~^bwh(?:81|88)\.net (?:main|retry)(?:-redirect)? HTTP(?:401|403|429)$~D',$key)
+                || preg_match('~^bwh81\.net (?:main|retry)(?:-redirect)? (?:E|HTTP[45])~',$key))return false;
+            if(str_starts_with($key,'bwh88.net main '))$tries+=(int)$stat['n'];
+            if(preg_match('~^bwh88\.net main E(?:28:(?:connect|tls|wait_first_byte|body)|7)$~D',$key))
+                $failed+=(int)$stat['n'];
+        }
+        if(!$tries)return null; // Using the alternate alone never renews its TTL.
+        $recovered=(int)($trace['bwh81.net retry HTTP200']['n']??0);
+        return $failed>=2 && $failed*4>=$tries && $recovered>=2 && $recovered*2>=$failed;
+    }
+
     public function learn(array $recent,int $now):void
     {
+        $this->scheduled=true;
         $this->prefer81=[];
         foreach($recent as $row){
             $end=strtotime((string)($row->finished_at??''));
@@ -77,20 +113,12 @@ final class RunMeter
             foreach($metrics['vendors']??[] as $v){
                 $id=(int)$v['id'];
                 if(isset($this->prefer81[$id]))continue;
-                $t=$v['transport']??[];
-                $fails=$tries=$err81=0;
-                foreach($t as $key=>$stat){
-                    if(str_starts_with($key,'bwh88.net main '))$tries+=(int)$stat['n'];
-                    if(preg_match('~^bwh88\.net main E(?:28:(?:connect|tls|wait_first_byte)|7)$~D',$key))$fails+=(int)$stat['n'];
-                    if(preg_match('~^bwh81\.net (?:main|retry)(?:-redirect)? (?:E|HTTP[45])~',$key))$err81+=(int)$stat['n'];
+                $decision=self::route($v['transport']??[]);
+                if(!in_array($row->status,['success','partial'],true) || ($v['skipped']??0)
+                    || (($v['unknown']??0) && (($v['checked']??0)-$v['unknown']<2 || $decision===null))){
+                    $decision=false;
                 }
-                if($err81||($v['unknown']??0)||($v['skipped']??0)){
-                    $this->prefer81[$id]=false;continue;
-                }
-                // A healthy main-only follow-up on 81 doesn't extend the original TTL.
-                if(!$tries)continue;
-                $recovered=$t['bwh81.net retry HTTP200']['n']??0;
-                $this->prefer81[$id]=($row->status==='success'&&$fails>=2&&$fails*4>=$tries&&$recovered>=$fails);
+                if($decision!==null)$this->prefer81[$id]=$decision;
             }
         }
     }
@@ -98,6 +126,17 @@ final class RunMeter
     public function prefer81(int $vendor):bool
     {
         return $this->prefer81[$vendor]??false;
+    }
+
+    // Only the exact built-in cart URL may change route. Keep both allowlist
+    // checks, retries and the original PID; never rewrite storage or AFF URLs.
+    public function dualCart(object $v,object $p):bool
+    {
+        if(!$this->scheduled || ($v->adapter??'')!=='bwh' || empty($v->retries)
+            || !preg_match('~^[1-9]\d*+$~D',(string)$p->pid)
+            || $p->vurl!=='https://bwh88.net/cart.php?a=add&pid='.$p->pid)return false;
+        $hosts=array_map('trim',explode(',',strtolower($v->domains)));
+        return in_array('bwh81.net',$hosts,true) && in_array('bwh88.net',$hosts,true);
     }
 
     public function switch81(int $vendor):void
@@ -110,7 +149,7 @@ final class RunMeter
                           int $us,int $code,int $errno,int $tcp,int $tls,int $first):void
     {
         if(!isset($this->vendors[$vendor]) || !in_array($host,['bwh81.net','bwh88.net','bandwagonhost.com','www.bandwagonhost.com'],true))return;
-        if(!$catalogue&&$host==='bwh81.net'&&($errno!==0||$code>=400))$this->prefer81[$vendor]=false;
+        if(!$catalogue && (($host==='bwh81.net' && ($errno!==0||$code>=400)) || in_array($code,[401,403,429],true)))$this->prefer81[$vendor]=false;
         $leg=$catalogue?'feed':($retry?'retry':'main');
         if($hop)$leg.='-redirect';
         $type=match(true){
@@ -154,6 +193,10 @@ final class RunMeter
             ++$x['checked'];
             ++$x[$same?'screened':'cart_products'];
             ++$x[match($result['stock']??null){1=>'available',0=>'sold',default=>'unknown'}];
+        }
+        if($this->scheduled && isset($result['stock']) && ($x['checked']-$x['unknown'])>=2
+            && self::route($this->routes[$vendor]??[])===true){
+            $this->prefer81[$vendor]=true;
         }
         $this->pulse();
     }

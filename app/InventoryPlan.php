@@ -35,7 +35,7 @@ final class InventoryPlan
         }
         $now=time();
         $scheduled=PHP_SAPI==='cli' && !$all && !$baseline && $meter!==null;
-        $jobs=$screen=$direct=$screened=$last=[];
+        $jobs=$screen=$patrol=[];
         $stats+=['catalog_requests'=>0,'catalog_failed'=>0,'catalog_ms'=>0,'screened'=>0,'cart_products'=>0,
             'changed'=>0,'missing'=>0,'unconfirmed'=>0,'recheck'=>0,'direct'=>0];
         foreach($products as $p){
@@ -45,8 +45,16 @@ final class InventoryPlan
             [$tier,$seconds,$at]=TierPolicy::timing($p,$cfg,(int)$v->interval_sec,$sub);
             // Promotional PIDs may disappear from the feed while still purchasable.
             // Never wait for a catalogue hit (or accept a negative hint) for these carts.
-            $watch=$scheduled && $cfg['tier_enabled'] && ($v->adapter??'')==='bwh'
+            $watch=$scheduled && $cfg['tier_enabled']
                 && isset($p->stock) && (int)$p->stock===0;
+            // Permit one early retry of the first transport timeout only when
+            // a healthy alternate route has since been established. Preserve
+            // normal backoff for HTTP errors, throttling and repeat failures.
+            if($scheduled && (int)($p->failures??0)===1 && !empty($p->checked_at)
+                && in_array($p->reason??'',['网络错误 28','请求超时'],true)
+                && $meter->prefer81((int)$v->id) && $meter->dualCart($v,$p)){
+                $at=min($at,strtotime($p->checked_at)+60);
+            }
             if($watch){
                 $meter->watch($v);
                 // Retain error backoff; missing products, challenges and timeouts
@@ -58,15 +66,35 @@ final class InventoryPlan
                 'seconds'=>$seconds,'at'=>$at,'expected'=>$p,'supplier'=>$v,'same'=>false,'watch'=>$watch];
             $job->meter=$meter;
             $meter?->expect($v);
+            if($watch){
+                $patrol[]=$job;
+                continue;
+            }
             $jobs[$p->id]=$job;
-            if(!$watch && !$baseline && $cfg['tier_enabled'] && FeedScreen::eligible($p,$v)){
+            if(!$baseline && $cfg['tier_enabled'] && FeedScreen::eligible($p,$v)){
                 $screen[$v->id][]=$p->id;
             }
         }
         $meter?->pulse(true);
+        usort($patrol,static fn($a,$b)=>[$a->at,$a->id]<=>[$b->at,$b->id]);
+        $stats['direct']=count($patrol);
+        return [$patrol,$jobs,$screen];
+    }
+
+    // Never make the patrol wait for a directory. Only use the remaining
+    // time for corroboration, then fall back to the original product URLs.
+    public static function screen(array $jobs,array $screen,array &$stats,?RunMeter $meter,?callable $admit):array
+    {
+        $direct=$screened=$last=[];
+        $began=$meter?->elapsed()??0;
         foreach($screen as $vid=>$ids){
-            $v=$vendors[$vid];
-            if($scheduled && $meter->elapsed()>=10000)break;
+            $first=$jobs[$ids[0]];
+            $v=$first->supplier;
+            if($admit){
+                if($meter->elapsed()-$began>=10000 || !$admit([$first]))break;
+                $v=clone $v;
+                $v->timeout_sec=min(5,(int)($v->timeout_sec??5));
+            }
             ++$stats['catalog_requests'];
             $start=microtime(true);
             $hints=self::fetch($v,$meter);
@@ -94,21 +122,9 @@ final class InventoryPlan
             if($j->same)$screened[]=$j;
             else $direct[]=$j;
         }
-        $stats['direct']=count($direct)-$stats['missing']-$stats['unconfirmed']-$stats['changed']-$stats['recheck'];
-        if($scheduled){
-            // Oldest patrol first. Reserve a turn for overdue ordinary work, so
-            // a permanently busy promotion list cannot starve other vendors.
-            usort($direct,static fn($a,$b)=>[!$a->watch,$a->at,$a->id]<=>[!$b->watch,$b->at,$b->id]);
-            if(count($direct)>2 && $direct[0]->watch && $direct[1]->watch){
-                foreach($direct as $pos=>$job){
-                    if($job->watch)continue;
-                    if($job->at<=$now-300){
-                        $oldest=array_splice($direct,$pos,1);
-                        array_splice($direct,1,0,$oldest);
-                    }
-                    break;
-                }
-            }
+        $stats['direct']+=count($direct)-$stats['missing']-$stats['unconfirmed']-$stats['changed']-$stats['recheck'];
+        if($admit){
+            usort($direct,static fn($a,$b)=>[$a->at,$a->id]<=>[$b->at,$b->id]);
         }else{
             usort($direct,static fn($a,$b)=>[$a->seconds,$a->at,$a->id]<=>[$b->seconds,$b->at,$b->id]);
         }

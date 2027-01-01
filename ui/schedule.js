@@ -24,13 +24,14 @@ function describeGuard(g){
   switch(g.status){
     case 'none':return {title:'暂无记录',message:'仅使用宝塔计划任务脚本时才有保护记录。'}
     case 'ok':return {title:'上次正常',message:'脚本记录时间：'+g.recorded_at+'。'}
+    case 'eco':return {title:'上次轻量运行已完成',message:'脚本记录时间：'+g.recorded_at+'。资源偏紧，一次只查一个套餐。按级别时优先查缺货，时间允许再补查普通套餐。',tone:'active'}
     case 'running':return {title:'脚本执行中',message:'本轮开始于 '+g.recorded_at+'。',tone:'active'}
     case 'cooldown':
     case 'due':{
-      const wait=g.strikes===4?'连续 4 次或以上，本次等待 30 分钟（上限）':'连续 '+g.strikes+' 次，本次等待 '+g.minutes+' 分钟'
+      const count=g.strikes>=4?'4 次或以上':g.strikes+' 次'
       const due=g.status==='due'
-      const next=due?'已到复查时间（'+g.retry_at+'），等待原计划任务再次检查。':'预计 '+g.retry_at+' 复查，资源恢复后再运行。'
-      return {title:due?'等待复查':'暂缓执行',message:reason+'。'+wait+'。'+next,tone:'wait'}
+      const next=due?'已到复查时间（'+g.retry_at+'），等待原计划任务检查资源。':'预计下一整分钟（'+g.retry_at+'）复查资源，视情况恢复检测。'
+      return {title:due?'等待复查':'暂缓执行',message:reason+'，已连续触发保护 '+count+'。'+next,tone:'wait'}
     }
     case 'legacy':return {title:'旧版保护记录',message:reason+'。尚无复查时间，请检查宝塔任务日志和脚本版本。',tone:'wait'}
     case 'blocked':return {title:'需人工恢复',message:reason+'。请检查宝塔任务日志，排除故障后按监控教程恢复原任务。',tone:'fault'}
@@ -51,7 +52,7 @@ export default {
     clockSummary(){
       if(this.clockError||['daemon','existing'].includes(this.clock?.source))return true
       if(this.clock?.status==='waiting')return this.clockFirst
-      return !this.guardInfo?.tone
+      return this.clock?.guard?.status==='eco'||!this.guardInfo?.tone
     },
     clockInfo(){return states[this.clock?.status]||states.unknown},
     clockActive(){return ['running','checked','idle'].includes(this.clock?.status)},
